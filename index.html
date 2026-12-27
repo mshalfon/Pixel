@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Air drums</title>
+<meta name="claude:search" content="A webcam air drum kit. The page watches the player through the camera, tracks hands and feet, and plays a drawn drum kit laid over the live picture. Swing to hit snare, toms and cymbals, tap a foot for the kick and hi-hat. Has two sound kits, a metronome, and mouse and keyboard play. Virtual drums, motion drums, body tracking instrument.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&family=Shrikhand&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Air drums</h1>
+  <p id="status" role="status">Click the drums, or start the camera</p>
+  <claude-share></claude-share>
+</header>
+
+<main id="stage">
+  <canvas id="view" aria-label="Drum kit. Click a drum to play it."></canvas>
+  <video id="video" playsinline muted></video>
+  <section id="intro">
+    <p>Swing your hands to hit the drums. Tap your right foot for the kick, your left for the hi-hat pedal.</p>
+    <div>
+      <button id="start" class="go">Start camera</button>
+      <button id="pick">Use a video file</button>
+      <input id="file" type="file" accept="video/*" hidden>
+    </div>
+    <small>The picture is processed on this device and never uploaded.</small>
+  </section>
+</main>
+
+<form id="controls">
+  <button type="button" id="stop" hidden>Stop camera</button>
+  <button type="button" id="refit" hidden>Fit kit to me</button>
+  <label>Sound <select id="kit"><option value="studio">Studio</option><option value="machine">Drum machine</option></select></label>
+  <label>Left foot <select id="leftfoot"><option value="hat">Hi-hat pedal</option><option value="kick">Second kick</option><option value="off">Off</option></select></label>
+  <label>Volume <input id="volume" type="range" min="0" max="1.5" step="0.05" value="1"></label>
+  <label>Sensitivity <input id="sens" type="range" min="0.5" max="2" step="0.05" value="1"></label>
+  <label><input id="lefty" type="checkbox"> Left-handed</label>
+  <label><input id="click" type="checkbox"> Click</label>
+  <label>BPM <input id="bpm" type="number" min="40" max="240" value="100"></label>
+</form>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

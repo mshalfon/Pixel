@@ -1,0 +1,61 @@
+// Turns a stream of vertical positions into drum strokes.
+//
+// A stroke is a fast downward movement that then brakes. Firing on the braking,
+// rather than when a drum is touched, means a hand travelling past a tom on its
+// way to the snare stays silent, because it has not slowed down yet.
+//
+// Units: y grows downward and is measured in shoulder widths; time is in ms.
+
+export class StrokeDetector {
+  constructor({ minSpeed, minTravel, fullSpeed, deadTime = 90 }) {
+    Object.assign(this, { minSpeed, minTravel, fullSpeed, deadTime });
+    this.lastHit = -Infinity;
+    this.reset();
+  }
+
+  reset() {
+    this.t = null;
+    this.peak = 0;
+    this.fired = false;
+  }
+
+  // Returns a loudness from 0.25 to 1 when a stroke lands, otherwise 0.
+  // sensitivity above 1 accepts smaller, slower strokes.
+  update(t, y, sensitivity = 1) {
+    if (this.t === null || t - this.t > 250) {
+      this.reset();
+      this.t = t;
+      this.y = this.top = y;
+      return 0;
+    }
+    if (t <= this.t) return 0;
+    const dt = Math.max(t - this.t, 12) / 1000; // bunched frames must not look fast
+    const v = (y - this.y) / dt;
+    const lowest = Math.max(y, this.y);
+    this.t = t;
+    this.y = y;
+
+    if (v > this.peak) this.peak = v;
+    const braking = v < this.peak * 0.45;
+    let loudness = 0;
+    if (
+      !this.fired && braking &&
+      this.peak * sensitivity > this.minSpeed &&
+      (lowest - this.top) * sensitivity > this.minTravel &&
+      t - this.lastHit > this.deadTime
+    ) {
+      loudness = Math.min(1, 0.25 + 0.75 * (this.peak * sensitivity - this.minSpeed) / (this.fullSpeed - this.minSpeed));
+      this.fired = true;
+      this.lastHit = t;
+    }
+    if (v <= 0) { // moving up again: ready for the next stroke
+      this.peak = 0;
+      this.fired = false;
+      this.top = y;
+    }
+    return loudness;
+  }
+}
+
+export const handStroke = () => new StrokeDetector({ minSpeed: 2.6, minTravel: 0.16, fullSpeed: 11 });
+export const footStroke = () => new StrokeDetector({ minSpeed: 1.0, minTravel: 0.07, fullSpeed: 4.5, deadTime: 130 });

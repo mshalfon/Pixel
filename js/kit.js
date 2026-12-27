@@ -1,0 +1,178 @@
+// The drum kit: where each piece sits, and how it sounds.
+
+// Positions are in shoulder widths from the midpoint between the shoulders, as
+// the player sees the mirrored picture (x right, y down).
+export const PIECES = [
+  { id: 'kick',  name: 'Kick',      key: ' ', x: 0.05,  y: 2.3,   rx: 0.62, ry: 0.56, kind: 'kick' },
+  { id: 'crash', name: 'Crash',     key: 'y', x: -1.2,  y: -0.35, rx: 0.52, ry: 0.15, kind: 'cymbal' },
+  { id: 'ride',  name: 'Ride',      key: 'l', x: 1.35,  y: -0.05, rx: 0.56, ry: 0.16, kind: 'cymbal' },
+  { id: 'tom1',  name: 'High tom',  key: 'u', x: -0.42, y: 0.62,  rx: 0.36, ry: 0.15, depth: 0.32, kind: 'drum' },
+  { id: 'tom2',  name: 'Mid tom',   key: 'i', x: 0.42,  y: 0.62,  rx: 0.38, ry: 0.16, depth: 0.36, kind: 'drum' },
+  { id: 'hat',   name: 'Hi-hat',    key: 'j', x: -1.4,  y: 0.75,  rx: 0.42, ry: 0.12, kind: 'cymbal' },
+  { id: 'snare', name: 'Snare',     key: 'f', x: -0.6,  y: 1.4,   rx: 0.44, ry: 0.18, depth: 0.24, kind: 'drum' },
+  { id: 'floor', name: 'Floor tom', key: 'k', x: 1.05,  y: 1.35,  rx: 0.48, ry: 0.19, depth: 0.55, kind: 'drum' },
+];
+
+// Which piece a stick tip at (x, y) is aiming at. pieces carry cx, cy, prx, pry in pixels.
+export function pieceAt(pieces, x, y) {
+  let best = null, bestD = 1.75;
+  for (const p of pieces) {
+    if (p.kind === 'kick') continue;
+    // Tracking is less certain vertically, so the target is taller than the drawing.
+    const d = Math.hypot((x - p.cx) / p.prx, (y - p.cy) / (p.prx * 0.75));
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+
+const RATE = 44100;
+
+async function render(seconds, build) {
+  const c = new OfflineAudioContext(1, Math.ceil(RATE * seconds), RATE);
+  const noiseBuf = c.createBuffer(1, c.length, RATE);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+  const env = (level, decay, attack = 0.001) => {
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, 0);
+    g.gain.exponentialRampToValueAtTime(level, attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, attack + decay);
+    return g;
+  };
+  const chain = (...nodes) => {
+    nodes.reduce((a, b) => (a.connect(b), b)).connect(c.destination);
+  };
+  const filter = (type, frequency, Q = 0.7) => new BiquadFilterNode(c, { type, frequency, Q });
+  const tone = (from, to, drop, level, decay, type = 'sine') => {
+    const o = new OscillatorNode(c, { type, frequency: from });
+    o.frequency.setValueAtTime(from, 0);
+    o.frequency.exponentialRampToValueAtTime(to, drop);
+    chain(o, env(level, decay));
+    o.start();
+  };
+  const noise = (level, decay, filters, attack) => {
+    const n = new AudioBufferSourceNode(c, { buffer: noiseBuf });
+    chain(n, ...filters, env(level, decay, attack));
+    n.start();
+  };
+  // Clashing square waves give cymbals their metal.
+  const metal = (freqs, level, decay, filters) => {
+    const mix = new GainNode(c, { gain: 1 / freqs.length });
+    for (const frequency of freqs) {
+      const o = new OscillatorNode(c, { type: 'square', frequency });
+      o.connect(mix);
+      o.start();
+    }
+    chain(mix, ...filters, env(level, decay));
+  };
+  build({ tone, noise, metal, filter });
+
+  const buf = await c.startRendering();
+  const out = buf.getChannelData(0);
+  let peak = 0;
+  for (const s of out) peak = Math.max(peak, Math.abs(s));
+  for (let i = 0; i < out.length; i++) out[i] *= 0.9 / peak;
+  return buf;
+}
+
+const HAT = [317, 465, 541, 812, 1137, 1423];
+const CRASH = [263, 401, 587, 733, 1049, 1381, 1733, 2217];
+const RIDE = [419, 623, 887, 1301, 1979, 2633];
+
+const RECIPES = {
+  studio: {
+    kick: [0.6, s => { s.tone(150, 48, 0.09, 1, 0.42); s.noise(0.5, 0.02, [s.filter('bandpass', 3200)]); }],
+    snare: [0.5, s => {
+      s.tone(270, 185, 0.03, 0.6, 0.16); s.tone(410, 330, 0.03, 0.25, 0.09);
+      s.noise(0.8, 0.24, [s.filter('highpass', 1400), s.filter('peaking', 4500)]);
+    }],
+    tom1: [0.7, s => { s.tone(260, 165, 0.09, 1, 0.45); s.noise(0.2, 0.04, [s.filter('lowpass', 2500)]); }],
+    tom2: [0.8, s => { s.tone(205, 125, 0.1, 1, 0.55); s.noise(0.2, 0.04, [s.filter('lowpass', 2200)]); }],
+    floor: [1.1, s => { s.tone(150, 82, 0.12, 1, 0.8); s.noise(0.2, 0.05, [s.filter('lowpass', 1800)]); }],
+    hat: [0.12, s => { s.metal(HAT, 1, 0.07, [s.filter('highpass', 7000)]); s.noise(0.5, 0.06, [s.filter('highpass', 8000)]); }],
+    hatOpen: [0.9, s => { s.metal(HAT, 1, 0.7, [s.filter('highpass', 6500)]); s.noise(0.5, 0.6, [s.filter('highpass', 7500)]); }],
+    pedal: [0.1, s => { s.noise(0.6, 0.05, [s.filter('bandpass', 5200, 1.2)], 0.004); }],
+    crash: [2.6, s => {
+      s.metal(CRASH, 0.8, 2.0, [s.filter('highpass', 3200)]);
+      s.noise(0.9, 2.2, [s.filter('highpass', 4200)], 0.004); s.noise(0.5, 0.25, [s.filter('bandpass', 2400)]);
+    }],
+    ride: [2.0, s => {
+      s.metal(RIDE, 0.7, 1.6, [s.filter('highpass', 4800)]);
+      s.tone(3150, 3140, 0.1, 0.12, 0.5); s.noise(0.2, 0.9, [s.filter('highpass', 7500)]);
+    }],
+  },
+  machine: {
+    kick: [1.1, s => { s.tone(130, 42, 0.06, 1, 0.95); s.noise(0.2, 0.01, [s.filter('highpass', 1000)]); }],
+    snare: [0.4, s => { s.tone(240, 180, 0.02, 0.6, 0.12); s.noise(0.7, 0.18, [s.filter('highpass', 2500)]); }],
+    tom1: [0.6, s => s.tone(330, 210, 0.15, 1, 0.4)],
+    tom2: [0.7, s => s.tone(250, 150, 0.18, 1, 0.5)],
+    floor: [0.9, s => s.tone(170, 95, 0.2, 1, 0.7)],
+    hat: [0.1, s => s.metal([205, 304, 370, 523, 540, 800], 1, 0.05, [s.filter('bandpass', 10000), s.filter('highpass', 7000)])],
+    hatOpen: [0.6, s => s.metal([205, 304, 370, 523, 540, 800], 1, 0.45, [s.filter('bandpass', 10000), s.filter('highpass', 7000)])],
+    pedal: [0.06, s => s.noise(0.5, 0.03, [s.filter('highpass', 6000)])],
+    crash: [1.8, s => { s.metal(CRASH, 0.6, 1.4, [s.filter('highpass', 6000)]); s.noise(0.6, 1.4, [s.filter('highpass', 6500)]); }],
+    ride: [0.5, s => { s.tone(562, 560, 0.1, 0.6, 0.3, 'square'); s.tone(845, 842, 0.1, 0.6, 0.3, 'square'); }],
+  },
+};
+
+const LEVEL = { kick: 1, snare: 0.8, tom1: 0.75, tom2: 0.8, floor: 0.9, hat: 0.35, hatOpen: 0.35, pedal: 0.25, crash: 0.5, ride: 0.35 };
+const PAN = { crash: -0.5, hat: -0.45, hatOpen: -0.45, pedal: -0.45, snare: -0.1, tom1: -0.25, tom2: 0.2, floor: 0.45, ride: 0.5, kick: 0 };
+
+export class DrumSound {
+  constructor() {
+    this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    this.master = this.ctx.createGain();
+    const limiter = new DynamicsCompressorNode(this.ctx, { threshold: -10, ratio: 6, attack: 0.002, release: 0.12 });
+    this.master.connect(limiter).connect(this.ctx.destination);
+    // A short synthetic room, so the kit does not sound pasted on.
+    const len = Math.round(this.ctx.sampleRate * 0.7);
+    const room = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = room.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 4;
+    }
+    const reverb = new ConvolverNode(this.ctx, { buffer: room });
+    this.send = new GainNode(this.ctx, { gain: 0.14 });
+    this.send.connect(reverb).connect(this.master);
+    this.samples = {};
+    this.ready = Promise.all(Object.entries(RECIPES).flatMap(([kit, r]) => {
+      this.samples[kit] = {};
+      return Object.entries(r).map(async ([id, [sec, build]]) => {
+        this.samples[kit][id] = await render(sec, build);
+      });
+    }));
+    this.kit = 'studio';
+  }
+
+  set volume(v) { this.master.gain.value = v; }
+
+  play(id, loudness = 0.8, mirrored = false) {
+    const buffer = this.samples[this.kit]?.[id];
+    if (!buffer) return;
+    const { ctx } = this;
+    const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: 0.985 + Math.random() * 0.03 });
+    const gain = new GainNode(ctx, { gain: LEVEL[id] * loudness ** 1.4 });
+    // Softer hits are duller, as on a real drum.
+    const tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 2500 + 17000 * loudness });
+    const pan = new StereoPannerNode(ctx, { pan: PAN[id] * (mirrored ? -1 : 1) });
+    src.connect(tone).connect(gain).connect(pan);
+    pan.connect(this.master);
+    pan.connect(this.send);
+    if (id === 'hat' || id === 'hatOpen' || id === 'pedal') {
+      this.openHat?.gain.setTargetAtTime(0, ctx.currentTime, 0.015); // cymbals close
+      this.openHat = id === 'hatOpen' ? gain : null;
+    }
+    src.start();
+  }
+
+  click(time, accent) {
+    const o = new OscillatorNode(this.ctx, { type: 'triangle', frequency: accent ? 1760 : 1175 });
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.3, time);
+    g.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+    o.connect(g).connect(this.master);
+    o.start(time);
+    o.stop(time + 0.06);
+  }
+}
