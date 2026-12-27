@@ -1,33 +1,17 @@
-// The drum kit: where each piece sits, and how it sounds.
+// The drum kit: its pieces, and how they sound.
 
-// Sizes are those of real drums, in shoulder widths (about 36 cm): a 14 inch snare
-// is one shoulder width across. Places are where a drummer sets them up:
-//   up     height on the torso, 0 at the shoulders and 1 at the hips
-//   side   distance from the middle of the body, plus
-//   reach  this share of the player's arm length
-// Left is minus, as in the mirrored picture. body.js turns this into pixels.
-export const PIECES = [
-  { id: 'kick',  name: 'Kick',      key: ' ', rx: 0.76, ry: 0.74, kind: 'kick' }, // 22 inch
-  { id: 'crash', name: 'Crash',     key: 'y', up: -0.22, side: -0.5,  reach: -0.42, rx: 0.56, ry: 0.15, kind: 'cymbal' }, // 16
-  { id: 'ride',  name: 'Ride',      key: 'l', up: 0.12,  side: 0.5,   reach: 0.66,  rx: 0.68, ry: 0.18, kind: 'cymbal' }, // 20
-  { id: 'tom1',  name: 'High tom',  key: 'u', up: 0.56,  side: -0.44, reach: 0,     rx: 0.42, ry: 0.15, depth: 0.34, kind: 'drum' }, // 12
-  { id: 'tom2',  name: 'Mid tom',   key: 'i', up: 0.56,  side: 0.47,  reach: 0,     rx: 0.46, ry: 0.16, depth: 0.38, kind: 'drum' }, // 13
-  { id: 'hat',   name: 'Hi-hat',    key: 'j', up: 0.74,  side: -0.5,  reach: -0.62, rx: 0.48, ry: 0.13, kind: 'cymbal' }, // 14
-  { id: 'snare', name: 'Snare',     key: 'f', up: 1.08,  side: -0.38, reach: 0,     rx: 0.5,  ry: 0.18, depth: 0.2, kind: 'drum' }, // 14
-  { id: 'floor', name: 'Floor tom', key: 'k', up: 1.1,   side: 0.5,   reach: 0.42,  rx: 0.56, ry: 0.2,  depth: 0.58, kind: 'drum' }, // 16
-];
-
-// Which piece a stick tip at (x, y) is aiming at. pieces carry cx, cy, prx, pry in pixels.
-export function pieceAt(pieces, x, y) {
-  let best = null, bestD = 1.75;
-  for (const p of pieces) {
-    if (p.kind === 'kick') continue;
-    // Tracking is less certain vertically, so the target is taller than the drawing.
-    const d = Math.hypot((x - p.cx) / p.prx, (y - p.cy) / (p.prx * 0.75));
-    if (d < bestD) { bestD = d; best = p; }
-  }
-  return best;
-}
+// depth is the height of the shell, compared with the radius of the drum.
+export const PIECES = {
+  kick:  { name: 'Kick',      key: ' ', kind: 'kick' },
+  pedal: { name: 'Hi-hat pedal', key: 'h', kind: 'pedal' },
+  hat:   { name: 'Hi-hat',    key: 'j', kind: 'cymbal' },
+  crash: { name: 'Crash',     key: 'y', kind: 'cymbal' },
+  ride:  { name: 'Ride',      key: 'l', kind: 'cymbal' },
+  snare: { name: 'Snare',     key: 'f', kind: 'drum', depth: 0.4 },
+  tom1:  { name: 'High tom',  key: 'u', kind: 'drum', depth: 0.75 },
+  tom2:  { name: 'Mid tom',   key: 'i', kind: 'drum', depth: 0.8 },
+  floor: { name: 'Floor tom', key: 'k', kind: 'drum', depth: 1 },
+};
 
 const RATE = 44100;
 
@@ -115,9 +99,11 @@ const PAN = { crash: -0.5, hat: -0.45, hatOpen: -0.45, pedal: -0.45, snare: -0.1
 
 export class DrumSound {
   constructor() {
-    this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    this.ctx = new AudioContext({ latencyHint: 0 });
     this.master = this.ctx.createGain();
-    const limiter = new DynamicsCompressorNode(this.ctx, { threshold: -10, ratio: 6, attack: 0.002, release: 0.12 });
+    // Rounds off peaks when many drums sound at once. A compressor node would do it
+    // too, but delays the sound.
+    const limiter = new WaveShaperNode(this.ctx, { curve: Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * 1.5) / Math.tanh(1.5)) });
     this.master.connect(limiter).connect(this.ctx.destination);
     // A short synthetic room, so the drums sound like one kit.
     const len = Math.round(this.ctx.sampleRate * 0.7);

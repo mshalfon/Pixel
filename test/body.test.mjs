@@ -1,15 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PIECES, pieceAt } from '../js/kit.js';
-import { measure, typical, follow, nobody, arrange } from '../js/body.js';
+import { measure, typical, follow, crossing, zoneAt } from '../js/body.js';
 
 const frame = { w: 960, h: 720 };
-const kit = (body, flip, f = frame) => {
-  const pieces = PIECES.map(p => ({ ...p }));
-  arrange(pieces, body, f, flip);
-  return Object.assign(pieces, Object.fromEntries(pieces.map(p => [p.id, p])));
-};
-
 // A person facing the camera. size: pixels per metre; turn: radians away from it.
 function person({ x = 480, y = 200, size = 300, shoulders = 0.36, torso = 0.5, arm = 0.52, turn = 0 }) {
   const w = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0 }));
@@ -23,56 +16,32 @@ function person({ x = 480, y = 200, size = 300, shoulders = 0.36, torso = 0.5, a
 }
 const near = (a, b, tolerance) => assert.ok(Math.abs(a - b) <= tolerance, `${a} is not near ${b}`);
 
-test('drums sit at the matching height on the body', () => {
-  const k = kit(measure(...person({})));
-  const shoulders = 200, hips = 200 + 150;
-  near(k.snare.cy, hips, 20);
-  near(k.floor.cy, hips, 20);
-  for (const tom of [k.tom1, k.tom2]) assert.ok(tom.cy > shoulders + 50 && tom.cy < hips - 50);
-  assert.ok(k.crash.cy < shoulders);
-  assert.ok(k.hat.cy > k.tom1.cy && k.hat.cy < k.snare.cy);
-  near(k.snare.prx * 2, 0.36 * 300, 3); // a 14 inch drum is as wide as the shoulders
+test('the zones meet at the chest', () => {
+  const c = crossing(measure(...person({})), frame);
+  near(c.x, 480, 1);
+  near(c.y, 275, 1); // half way from the shoulders at 200 to the hips at 350
 });
-test('a player twice as near gets a kit twice as big', () => {
-  const far = kit(measure(...person({ size: 150 }))), close = kit(measure(...person({ size: 300 })));
-  for (const [i, p] of far.entries()) near(close[i].prx, p.prx * 2, 0.5);
-  near(close.snare.cy - 200, (far.snare.cy - 200) * 2, 1);
+test('no zone becomes small when the player stands at the edge or very near', () => {
+  for (const who of [{ x: 60 }, { x: 900 }, { y: 20 }, { y: 420, size: 620 }]) {
+    const c = crossing(measure(...person(who)), frame);
+    assert.ok(c.x >= frame.w * 0.3 && c.x <= frame.w * 0.7 && c.y >= frame.h * 0.3 && c.y <= frame.h * 0.62);
+  }
 });
-test('longer arms move the side pieces out, a longer torso moves the snare down', () => {
-  const a = kit(measure(...person({}))), b = kit(measure(...person({ arm: 0.62 }))), c = kit(measure(...person({ torso: 0.6 })));
-  assert.ok(b.hat.cx < a.hat.cx && b.ride.cx > a.ride.cx);
-  near(b.snare.cx, a.snare.cx, 0.5);
-  assert.ok(c.snare.cy > a.snare.cy + 20);
+test('every point belongs to the zone it is in', () => {
+  const c = { x: 100, y: 100 };
+  assert.deepEqual([[50, 50], [150, 50], [50, 150], [150, 150]].map(([x, y]) => zoneAt(c, x, y)), [0, 1, 2, 3]);
 });
-test('turning a little does not shrink the kit', () => {
+test('turning a little does not change the measured size', () => {
   near(measure(...person({ turn: 0.7 })).unit, measure(...person({})).unit, 1);
 });
-test('with the hips out of the picture the drums stay in it, in order', () => {
-  const [p, w] = person({ y: 420, size: 620 });
-  const k = kit(measure(p, w, frame.h));
-  for (const q of k) assert.ok(q.cy + q.pry <= frame.h && q.cy >= 0, q.id);
-  assert.ok(k.tom1.cy < k.hat.cy && k.hat.cy < k.snare.cy);
-});
-test('left-handed is the mirror image', () => {
-  const body = { ...measure(...person({})), x: 480, feetX: null }, r = kit(body), l = kit(body, -1);
-  for (const [i, p] of r.entries()) near(p.cx - 480, 480 - l[i].cx, 0.01);
-});
-test('the kit ignores swaying, and catches up with a player who walks', () => {
+test('the zones ignore swaying, and catch up with a player who walks', () => {
   const at = measure(...person({}));
-  const sway = follow(at, measure(...person({ x: 490 })), 0.2);
-  near(sway.x, at.x, 1);
+  near(follow(at, measure(...person({ x: 490 })), 0.2).x, at.x, 1);
   let b = at;
   for (let i = 0; i < 90; i++) b = follow(b, measure(...person({ x: 700 })), 1 / 30);
   near(b.x, 700, 0.16 * at.unit);
 });
 test('one bad measurement is outvoted', () => {
   const good = measure(...person({}));
-  near(typical([good, { ...good, unit: 900, floor: null }, good]).unit, good.unit, 0.01);
-});
-test('each piece is the target at its own centre, the kick never is', () => {
-  for (const pieces of [kit(nobody(1280, 720), 1, { w: 1280, h: 720 }), kit(measure(...person({})))]) {
-    for (const p of pieces) if (p.kind !== 'kick') assert.equal(pieceAt(pieces, p.cx, p.cy).id, p.id);
-    assert.notEqual(pieceAt(pieces, pieces.kick.cx, pieces.kick.cy)?.id, 'kick');
-    assert.equal(pieceAt(pieces, 9999, 9999), null);
-  }
+  near(typical([good, { ...good, unit: 900 }, good]).unit, good.unit, 0.01);
 });

@@ -26,26 +26,30 @@ build from another computer over it: uninstall the old one first.
 ## Play it
 
 1. Press **Start camera** and stand or sit facing it, in good light, with your
-   whole body in the picture. Hold still for a second while the kit is measured to you.
-   It is then built like a real one: snare at your hips, toms at your ribs, cymbals
-   by your shoulders, side pieces within arm's reach. It moves when you move.
-2. Swing your hands. A drum sounds when a fast downward stroke stops at it.
+   whole body in the picture.
+2. The screen is split into four zones that meet at your chest. Strike down with
+   either hand inside a zone to play its drum: the zone lights up and counts the hit.
+   Choose the drum for each zone in the bar below the picture.
 3. Tap your right foot (or lift and drop the knee) for the kick. The left foot
    works the hi-hat pedal: keep it raised for an open hi-hat.
 
+If it feels late, look at the number of pictures a second at the top. Brighter
+light helps, because cameras slow down in the dark.
+
 Use wired headphones or speakers. Bluetooth adds a delay you will notice.
 
-Mouse and touch work too, as do keys: Space kick, F snare, J hi-hat, U / I / K
-toms, Y crash, L ride.
+Mouse and touch work too, as do keys: Space kick, H pedal, F snare, J hi-hat,
+U / I / K toms, Y crash, L ride.
 
 ## How it works
 
 | File | Role |
 | --- | --- |
-| `js/app.js` | Camera, body tracking, drawing |
+| `js/app.js` | Camera, zones, drawing |
+| `js/tracker.js` | Finds the body in each picture, in a worker |
 | `js/strokes.js` | Turns movement into drum strokes; tune thresholds here |
-| `js/body.js` | Measures the player and places the kit around them |
-| `js/kit.js` | Drum sizes and places, sample playback and the synthesised drum machine |
+| `js/body.js` | Measures the player and places the zones around them |
+| `js/kit.js` | The drums, sample playback and the synthesised drum machine |
 | `sounds/` | Recordings of a real drum kit (public domain, see its README) |
 | `fonts/` | Outfit and Shrikhand (SIL Open Font License) |
 | `vendor/mediapipe/` | Google MediaPipe tasks-vision 1.4.0 and its pose model (Apache 2.0) |

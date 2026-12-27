@@ -1,8 +1,8 @@
 // Turns a stream of vertical positions into drum strokes.
 //
-// A stroke is a fast downward movement that then brakes. Firing on the braking,
-// rather than when a drum is touched, means a hand travelling past a tom on its
-// way to the snare stays silent, because it has not slowed down yet.
+// A stroke is a fast downward movement. It fires in mid-swing, as soon as the hand
+// stops speeding up, and not when the hand stops: the camera, the tracking and the
+// speaker each add a delay, and this head start makes up for most of it.
 //
 // Units: y grows downward and is measured in shoulder widths; time is in ms.
 
@@ -19,7 +19,7 @@ export class StrokeDetector {
     this.fired = false;
   }
 
-  // Returns a loudness from 0.25 to 1 when a stroke lands, otherwise 0.
+  // Returns a loudness from 0.25 to 1 when a stroke is played, otherwise 0.
   // sensitivity above 1 accepts smaller, slower strokes.
   update(t, y, sensitivity = 1) {
     if (this.t === null || t - this.t > 250) {
@@ -34,9 +34,10 @@ export class StrokeDetector {
     const lowest = Math.max(y, this.y);
     this.t = t;
     this.y = y;
+    this.speed = v;
 
     if (v > this.peak) this.peak = v;
-    const braking = v < this.peak * 0.45;
+    const braking = v < this.peak * 0.93;
     let loudness = 0;
     if (
       !this.fired && braking &&
@@ -57,5 +58,5 @@ export class StrokeDetector {
   }
 }
 
-export const handStroke = () => new StrokeDetector({ minSpeed: 2.6, minTravel: 0.16, fullSpeed: 11 });
+export const handStroke = () => new StrokeDetector({ minSpeed: 2.0, minTravel: 0.14, fullSpeed: 9 });
 export const footStroke = () => new StrokeDetector({ minSpeed: 1.0, minTravel: 0.07, fullSpeed: 4.5, deadTime: 130 });

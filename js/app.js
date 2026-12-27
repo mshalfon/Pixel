@@ -1,5 +1,5 @@
-import { PIECES, pieceAt, DrumSound } from './kit.js';
-import { measure, typical, follow, nobody, arrange } from './body.js';
+import { PIECES, DrumSound } from './kit.js';
+import { measure, typical, follow, crossing, zoneAt } from './body.js';
 import { handStroke, footStroke } from './strokes.js';
 
 const $ = id => document.getElementById(id);
@@ -9,7 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const say = text => { if ($('status').textContent !== text) $('status').textContent = text; };
 
 // ---------- settings ----------
-const SAVED = ['kit', 'leftfoot', 'volume', 'sens', 'lefty', 'bpm'];
+const SAVED = ['kit', 'zone0', 'zone1', 'zone2', 'zone3', 'leftfoot', 'volume', 'sens', 'lefty', 'bpm'];
 try {
   const s = JSON.parse(localStorage.getItem('air-drums') || '{}');
   for (const id of SAVED) if (id in s) $(id).type === 'checkbox' ? $(id).checked = s[id] : $(id).value = s[id];
@@ -33,7 +33,6 @@ function wakeSound() { // browsers allow audio only after a click or key press
 }
 function applySettings() {
   if (sound) { sound.volume = +$('volume').value; sound.kit = $('kit').value; }
-  layout();
 }
 
 let nextClick = 0, beat = 0;
@@ -46,78 +45,117 @@ setInterval(() => {
   while (nextClick < now + 0.15) { sound.click(nextClick, beat++ % 4 === 0); nextClick += 60 / bpm; }
 }, 40);
 
-// ---------- layout ----------
-// All drawing happens in "frame" pixels: those of the video, or of the stage without one.
+// ---------- zones ----------
+// Positions are in "frame" pixels: those of the video, or of the stage without one.
+// Zones 0 to 3 are for the hands (see zoneAt), 4 and 5 for the feet, left and right.
 let frame = { w: 1280, h: 720 };
-let body = null; // the player's place and proportions, once measured
+let body = null; // the player's place and size, once measured
+let cross = crossing(null, frame); // where the hand zones meet
 let hatOpen = false;
-const pieces = PIECES.map(p => ({ ...p, hitAt: -1e9, force: 0 }));
+const zones = Array.from({ length: 6 }, () => ({ hitAt: -1e9, force: 0, hits: 0, x: 0, y: 0 }));
 
-function layout() {
-  arrange(pieces, body ?? nobody(frame.w, frame.h), frame, $('lefty').checked ? -1 : 1);
+function pieceIn(zone) {
+  const lefty = $('lefty').checked;
+  if (zone < 4) return $(`zone${lefty ? zone ^ 1 : zone}`).value; // left-handed: sides swapped
+  if (zone === (lefty ? 4 : 5)) return 'kick';
+  return { hat: 'pedal', kick: 'kick', off: null }[$('leftfoot').value];
+}
+
+function transform() {
+  const introH = $('intro').hidden ? 0 : $('intro').offsetHeight * view.width / stage.clientWidth;
+  const h = Math.max(1, view.height - introH);
+  const k = Math.min(view.width / frame.w, h / frame.h);
+  const x = (view.width - frame.w * k) / 2, y = (h - frame.h * k) / 2;
+  // l, t, r, b: the edges of the visible stage
+  return { k, x, y, l: -x / k, t: -y / k, r: (view.width - x) / k, b: (h - y) / k };
+}
+
+// The rectangle of each zone.
+function areas(v) {
+  const padH = (v.b - v.t) * 0.15, padW = Math.min((v.r - v.l) * 0.22, padH * 2.4), bottom = v.b - padH;
+  return [
+    { l: v.l, t: v.t, r: cross.x, b: cross.y }, { l: cross.x, t: v.t, r: v.r, b: cross.y },
+    { l: v.l, t: cross.y, r: cross.x, b: v.b }, { l: cross.x, t: cross.y, r: v.r, b: v.b },
+    { l: cross.x - padW, t: bottom, r: cross.x, b: v.b }, { l: cross.x, t: bottom, r: cross.x + padW, b: v.b },
+  ];
 }
 
 function resize() {
-  const r = stage.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+  const r = stage.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, live ? 1.25 : 2); // fewer pixels while playing: speed first
   view.width = Math.max(1, Math.round(r.width * dpr));
   view.height = Math.max(1, Math.round(r.height * dpr));
   if (!live) {
-    const room = $('intro').hidden ? 0 : $('intro').offsetHeight;
-    frame = { w: r.width, h: Math.max(160, r.height - room) };
+    frame = { w: r.width, h: Math.max(120, r.height - ($('intro').hidden ? 0 : $('intro').offsetHeight)) };
+    cross = crossing(null, frame);
   }
-  layout();
-}
-function transform() {
-  const introH = live || $('intro').hidden ? 0 : $('intro').offsetHeight * view.width / stage.clientWidth;
-  const h = view.height - introH;
-  const k = Math.min(view.width / frame.w, h / frame.h);
-  return { k, x: (view.width - frame.w * k) / 2, y: (h - frame.h * k) / 2 };
 }
 
 // ---------- playing ----------
-function strike(id, force = 0.8) {
-  const p = pieces.find(q => q.id === id);
-  p.hitAt = performance.now();
-  p.force = force;
-  sound?.play(id === 'hat' && hatOpen ? 'hatOpen' : id, force, $('lefty').checked);
+function strike(zone, force = 0.8, x = null, y = null) {
+  const piece = pieceIn(zone), z = zones[zone];
+  if (!piece) return;
+  if (piece === 'pedal') hatOpen = false;
+  sound?.play(piece === 'hat' && hatOpen ? 'hatOpen' : piece, force, $('lefty').checked);
+  Object.assign(z, { hitAt: performance.now(), force, hits: z.hits + 1, x, y });
 }
 view.addEventListener('pointerdown', async e => {
-  const r = view.getBoundingClientRect(), t = transform(), q = view.width / r.width;
-  const x = ((e.clientX - r.left) * q - t.x) / t.k, y = ((e.clientY - r.top) * q - t.y) / t.k;
-  // The piece drawn on top wins; the shell below a drum head counts too.
-  const p = [...pieces].reverse().find(p => {
-    const dy = p.kind === 'drum' && y > p.cy ? Math.max(0, y - p.cy - p.depth * p.unit) : y - p.cy;
-    return Math.hypot((x - p.cx) / p.prx, dy / Math.max(p.pry, 16 / t.k)) < 1.1;
-  });
+  const r = view.getBoundingClientRect(), v = transform(), q = view.width / r.width;
+  const x = ((e.clientX - r.left) * q - v.x) / v.k, y = ((e.clientY - r.top) * q - v.y) / v.k;
   await wakeSound();
-  if (p) strike(p.id);
+  const foot = areas(v).findIndex((a, i) => i > 3 && pieceIn(i) && x > a.l && x < a.r && y > a.t);
+  strike(foot > 0 ? foot : zoneAt(cross, x, y), 0.8, x, y);
 });
 addEventListener('keydown', async e => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button,input,select')) return;
-  const p = PIECES.find(q => q.key === e.key.toLowerCase());
-  if (!p) return;
+  const id = Object.keys(PIECES).find(p => PIECES[p].key === e.key.toLowerCase());
+  if (!id) return;
   e.preventDefault();
   await wakeSound();
-  strike(p.id);
+  const zone = [5, 4, 0, 1, 2, 3].find(i => pieceIn(i) === id);
+  if (zone === undefined) sound.play(id, 0.8); else strike(zone);
 });
 
 // ---------- body tracking ----------
-let landmarker = null, live = false, stream = null, fileUrl = null, session = 0;
+let live = false, stream = null, fileUrl = null, session = 0;
 
-async function loadTracker() {
-  if (landmarker) return;
-  const { PoseLandmarker } = await import('../vendor/mediapipe/vision_bundle.mjs');
-  const at = f => new URL(`../vendor/mediapipe/${f}`, import.meta.url).href;
-  const res = await fetch(at('pose_landmarker_lite.task'));
-  if (!res.ok) throw new Error(`Tracking model: HTTP ${res.status}`);
-  const model = new Uint8Array(await res.arrayBuffer());
-  const files = { wasmLoaderPath: at('vision_wasm_internal.js'), wasmBinaryPath: at('vision_wasm_internal.wasm') };
-  const make = delegate => PoseLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetBuffer: model.slice(), delegate },
-    runningMode: 'VIDEO', numPoses: 1,
-    minPoseDetectionConfidence: 0.5, minTrackingConfidence: 0.5,
+// tracker.detect(t) looks at the current picture and resolves to what it found.
+let tracker = null;
+
+function workerTracker() {
+  return new Promise((ready, fail) => {
+    const worker = new Worker(new URL('./tracker-worker.js', import.meta.url), { type: 'module' });
+    let answer = null;
+    worker.onerror = e => { worker.terminate(); fail(new Error(e.message || 'worker did not start')); };
+    worker.onmessage = ({ data }) => {
+      if (data.loaded) ready({
+        async detect(t) {
+          const small = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight)); // plenty for tracking
+          const image = await createImageBitmap(video, {
+            resizeWidth: Math.round(video.videoWidth * small), resizeHeight: Math.round(video.videoHeight * small), resizeQuality: 'low',
+          });
+          return new Promise((done, lost) => {
+            answer = { done, lost };
+            worker.onerror = e => lost(new Error(e.message));
+            worker.postMessage({ image, t }, [image]);
+          });
+        },
+      });
+      else if (!answer) { worker.terminate(); fail(new Error(data.error)); }
+      else if (data.error) answer.lost(new Error(data.error));
+      else answer.done(data);
+    };
+    worker.postMessage({ load: true });
   });
-  try { landmarker = await make('GPU'); } catch (e) { console.warn('GPU tracking unavailable, using CPU', e); landmarker = await make('CPU'); }
+}
+async function loadTracker() {
+  if (tracker) return;
+  try { tracker = await workerTracker(); } catch (e) {
+    console.warn('Tracking on the page itself', e);
+    const direct = await import('./tracker.js');
+    await direct.load();
+    tracker = { detect: t => direct.detect(video, t) };
+  }
 }
 
 const SEEN = 0.5;
@@ -131,14 +169,14 @@ const limbs = {
     { knee: 26, heel: 30, toe: 32, side: 1 },
   ].map(f => ({ ...f, toeStroke: footStroke(), kneeStroke: footStroke(), last: -1e9, floor: null, at: null })),
 };
-let pose = null, lastSeen = 0, seen = [];
+let pose = null, lastSeen = 0, seen = [], rate = [];
 
 function readBody(points, metres, t) {
   // Mirror, so that the picture behaves like a mirror.
   const p = points.map(q => ({ x: (1 - q.x) * frame.w, y: q.y * frame.h, v: q.visibility ?? 1 }));
   pose = p;
   lastSeen = t;
-  fit(measure(p, metres, frame.h), t);
+  locate(measure(p, metres, frame.h), t);
   if (!body) return;
   const { unit } = body, sens = +$('sens').value;
   // Strokes are movements relative to the body, so walking about plays nothing.
@@ -157,48 +195,40 @@ function readBody(points, metres, t) {
     h.trail.push(h.tip);
     if (h.trail.length > 6) h.trail.shift();
     const force = h.stroke.update(t, height(h.tip.y), sens);
-    if (force) {
-      const target = pieceAt(pieces, h.tip.x, h.tip.y);
-      if (target) strike(target.id, force);
+    if (force) { // it fires in mid-swing, so look ahead to where the stick will land
+      const land = Math.min(frame.h, h.tip.y + Math.max(0, h.stroke.speed) * unit * 0.05);
+      strike(zoneAt(cross, h.tip.x, land), force, h.tip.x, land);
     }
   }
 
   for (const f of limbs.feet) {
-    const toe = p[f.toe], knee = p[f.knee];
+    const toe = p[f.toe], knee = p[f.knee], piece = pieceIn(4 + f.side);
     let force = 0;
     f.at = toe.v > SEEN && toe.y < frame.h ? toe : null;
     if (f.at) force = f.toeStroke.update(t, height(toe.y), sens); else f.toeStroke.reset();
     if (knee.v > SEEN && knee.y < frame.h) force = Math.max(force, f.kneeStroke.update(t, height(knee.y), sens)); else f.kneeStroke.reset();
-    const role = f.side === ($('lefty').checked ? 0 : 1) ? 'kick' : $('leftfoot').value;
-
-    if (role === 'hat' && f.at) {
+    if (piece === 'pedal' && f.at) {
       // Floor level: drops at once with the foot, forgets slowly while it is raised.
       const y = height(toe.y);
       f.floor = f.floor === null ? y : Math.max(y, f.floor - 0.0015);
       hatOpen = f.floor - y > 0.14;
-    } else if (role !== 'kick') hatOpen = false;
-
-    if (force && t - f.last > 150 && role !== 'off') { // toe and knee report the same stomp
+    }
+    if (force && t - f.last > 150) { // toe and knee report the same stomp
       f.last = t;
-      if (role === 'kick') strike('kick', Math.max(0.55, force));
-      else {
-        hatOpen = false;
-        const hat = pieces.find(q => q.id === 'hat');
-        hat.hitAt = t; hat.force = 0.4;
-        sound?.play('pedal', Math.max(0.6, force), $('lefty').checked);
-      }
+      strike(4 + f.side, Math.max(0.6, force));
     }
   }
+  if ($('leftfoot').value !== 'hat') hatOpen = false;
 
   const feet = limbs.feet.some(f => f.at), knees = p[25].v > SEEN && p[25].y < frame.h;
+  const speed = rate.length > 5 ? `, ${Math.round((rate.length - 1) * 1000 / (rate.at(-1) - rate[0]))} pictures a second` : '';
   say(!limbs.hands.some(h => h.tip) ? 'Show your hands to the camera'
-    : feet ? 'Playing: hands and feet in view'
-    : knees ? 'Playing: feet out of view, following your knees'
-    : 'Hands ready. Step back until your feet show to play the kick');
+    : (feet ? 'Hands and feet in view' : knees ? 'Feet out of view, following your knees'
+    : 'Step back until your feet show to play the kick') + speed);
 }
 
-// Builds the kit around the player after a moment of measuring, then moves it with them.
-function fit(now, t) {
+// Centres the zones on the player after a moment of measuring, then moves them along.
+function locate(now, t) {
   if (!now) return;
   const before = seen.at(-1)?.t ?? t;
   seen.push({ ...now, t });
@@ -206,14 +236,12 @@ function fit(now, t) {
   if (body) {
     body = follow(body, typical(seen), Math.min(0.25, (t - before) / 1000));
   } else {
-    say('Hold still for a moment while the kit is measured to you');
-    if (seen.length < 3 || t - seen[0].t < 700) return;
-    const all = typical(seen);
-    if (seen.some(s => Math.hypot(s.x - all.x, s.y - all.y) > all.unit * 0.3 || Math.abs(s.unit / all.unit - 1) > 0.25)) return;
-    body = all;
+    say('Finding you…');
+    if (seen.length < 3 || t - seen[0].t < 400) return;
+    body = typical(seen);
     forgetMotion();
   }
-  layout();
+  cross = crossing(body, frame);
 }
 function forgetMotion() {
   for (const h of limbs.hands) { h.stroke.reset(); h.trail = []; }
@@ -221,24 +249,50 @@ function forgetMotion() {
   hatOpen = false;
 }
 
-let lastFrame = -1;
-function track() {
-  if (!live || !landmarker || video.readyState < 2 || video.currentTime === lastFrame) return;
-  lastFrame = video.currentTime;
-  if (frame.w !== video.videoWidth || frame.h !== video.videoHeight) { // first frame, or a rotated phone
-    frame = { w: video.videoWidth, h: video.videoHeight };
-    body = null; seen = [];
-    layout();
+// Always works on the newest picture, and skips those that arrive while it is busy.
+let fresh = null, busy = false, faults = 0;
+function watch(mine) {
+  if (mine !== session) return;
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(() => { fresh = performance.now(); track(mine); watch(mine); });
+  else requestAnimationFrame(() => {
+    if (video.currentTime !== watch.last) { watch.last = video.currentTime; fresh = performance.now(); track(mine); }
+    watch(mine);
+  });
+}
+async function track(mine) {
+  if (busy || fresh === null || mine !== session || !live || video.readyState < 2) return;
+  const t = fresh;
+  fresh = null;
+  busy = true;
+  try {
+    if (frame.w !== video.videoWidth || frame.h !== video.videoHeight) { // first picture, or a rotated phone
+      frame = { w: video.videoWidth, h: video.videoHeight };
+      recentre();
+    }
+    const { points, metres } = await tracker.detect(t);
+    faults = 0;
+    if (mine !== session) return;
+    rate.push(t);
+    if (rate.length > 30) rate.shift();
+    if (points) readBody(points, metres, t);
+    else if (t - lastSeen > 600) {
+      pose = null;
+      for (const h of limbs.hands) h.tip = null;
+      forgetMotion();
+      say('Step into the picture');
+    }
+  } catch (e) {
+    console.error(e);
+    if (++faults > 20 && mine === session) { end(); tracker = null; say('Body tracking stopped working. Press Start to try again'); }
+  } finally {
+    busy = false;
   }
-  const t = performance.now();
-  const { landmarks: [found], worldLandmarks: [metres] } = landmarker.detectForVideo(video, t);
-  if (found) readBody(found, metres, t);
-  else if (t - lastSeen > 600) {
-    pose = null;
-    for (const h of limbs.hands) h.tip = null;
-    forgetMotion();
-    say('Step into the picture');
-  }
+  track(mine);
+}
+function recentre() {
+  body = null;
+  seen = [];
+  cross = crossing(null, frame);
 }
 
 // ---------- start and stop ----------
@@ -256,12 +310,19 @@ async function begin(open) {
     await video.play();
     await sound.ready;
     live = true;
-    body = null; seen = []; lastFrame = -1; lastSeen = performance.now();
+    lastSeen = performance.now();
+    rate = [];
+    fresh = null;
+    faults = 0;
+    recentre();
     forgetMotion();
+    for (const z of zones) z.hits = 0;
     $('intro').hidden = true;
     $('stop').hidden = $('refit').hidden = false;
+    stage.classList.add('live');
     say('Step into the picture');
     resize();
+    watch(mine);
   } catch (e) {
     console.error(e);
     end();
@@ -285,6 +346,7 @@ function end() {
   video.removeAttribute('src');
   if (fileUrl) URL.revokeObjectURL(fileUrl);
   fileUrl = null;
+  stage.classList.remove('live');
   pose = body = null;
   for (const h of limbs.hands) h.tip = null;
   forgetMotion();
@@ -298,7 +360,7 @@ $('start').addEventListener('click', () => begin(async () => {
   stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     // Frame rate matters more than detail: fast strokes last only a few frames.
-    video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 60, min: 15 } },
+    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, min: 15 } },
   });
   stream.getVideoTracks()[0].addEventListener('ended', () => { end(); say('The camera was disconnected'); });
   video.srcObject = stream;
@@ -310,83 +372,99 @@ $('file').addEventListener('change', () => {
   if (f) begin(async () => { fileUrl = URL.createObjectURL(f); video.loop = true; video.src = fileUrl; });
 });
 $('stop').addEventListener('click', end);
-$('refit').addEventListener('click', () => { body = null; seen = []; layout(); });
+$('refit').addEventListener('click', recentre);
 
 // ---------- drawing ----------
 const ellipse = (x, y, rx, ry) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); };
 
-function drawPiece(p, now) {
-  const age = (now - p.hitAt) / 1000;
-  const glow = Math.max(0, 1 - age / 0.28) * (0.4 + 0.6 * p.force);
-  const { cx, cy, prx: rx, pry: ry, unit: u } = p;
-  g.save();
-  g.lineWidth = u * 0.03;
-  if (p.kind === 'cymbal') {
-    const tilt = calm.matches ? 0 : Math.sin(age * 22) * Math.exp(-age * 4) * 0.22 * p.force;
-    g.strokeStyle = '#d8d2cf';
-    const foot = Math.max(p.floor, cy + u * 0.4);
-    g.beginPath(); g.moveTo(cx, cy - ry * 0.6); g.lineTo(cx, foot - u * 0.3);
-    g.moveTo(cx - u * 0.28, foot); g.lineTo(cx, foot - u * 0.3); g.lineTo(cx + u * 0.28, foot); g.stroke();
+function drawPiece(id, cx, cy, r, age, force) {
+  const { kind, depth } = PIECES[id];
+  const glow = Math.max(0, 1 - age / 0.3) * (0.5 + 0.5 * force);
+  if (kind === 'cymbal') {
+    const ry = r * 0.27, tilt = calm.matches ? 0 : Math.sin(age * 22) * Math.exp(-age * 4) * 0.22 * force;
+    g.strokeStyle = '#d8d2cf'; g.lineWidth = r * 0.05;
+    g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx, cy + r * 0.8); g.stroke();
     const plate = (dy, a) => {
       g.save();
       g.translate(cx, cy + dy); g.rotate(a);
-      const brass = g.createLinearGradient(-rx, 0, rx, 0);
+      const brass = g.createLinearGradient(-r, 0, r, 0);
       [[0, '#a8721c'], [.25, '#ffe08a'], [.45, '#c98f2b'], [.7, '#fff0b5'], [1, '#a06a18']].forEach(s => brass.addColorStop(...s));
       g.fillStyle = brass;
-      ellipse(0, 0, rx, ry); g.fill();
-      g.strokeStyle = '#7a4d0e80'; g.lineWidth = u * 0.008;
-      for (const s of [0.8, 0.6, 0.4]) { ellipse(0, 0, rx * s, ry * s); g.stroke(); }
-      g.fillStyle = '#ffe9a6'; ellipse(0, -ry * 0.25, rx * 0.2, ry * 0.4); g.fill();
-      if (glow) { g.globalAlpha = glow; g.fillStyle = '#fff'; ellipse(0, 0, rx, ry); g.fill(); }
+      ellipse(0, 0, r, ry); g.fill();
+      g.strokeStyle = '#7a4d0e80'; g.lineWidth = r * 0.015;
+      for (const s of [0.8, 0.6, 0.4]) { ellipse(0, 0, r * s, ry * s); g.stroke(); }
+      g.fillStyle = '#ffe9a6'; ellipse(0, -ry * 0.25, r * 0.2, ry * 0.4); g.fill();
       g.restore();
     };
-    if (p.id === 'hat') plate(ry * 0.55 + (hatOpen ? u * 0.09 : 0), 0);
+    if (id === 'hat') plate(ry * 0.55 + (hatOpen ? r * 0.2 : 0), 0);
     plate(0, tilt);
-  } else if (p.kind === 'kick') {
-    const r = 1 + glow * 0.05;
-    g.fillStyle = '#0e7f79'; ellipse(cx, cy, rx * r, ry * r); g.fill();
-    g.strokeStyle = '#e9e4e1'; g.lineWidth = u * 0.045; g.stroke();
-    g.fillStyle = '#fff6ee'; ellipse(cx, cy, rx * 0.87 * r, ry * 0.87 * r); g.fill();
-    if (glow) { g.globalAlpha = glow; g.fillStyle = '#ff6a4d'; g.fill(); g.globalAlpha = 1; }
-    g.fillStyle = '#3a0f1a'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `${u * 0.24}px Shrikhand, Georgia, serif`;
-    g.fillText('Air', cx, cy - u * 0.13);
-    g.fillText('drums', cx, cy + u * 0.13);
-  } else {
-    const d = p.depth * u, dip = calm.matches ? 0 : glow * u * 0.03;
-    g.strokeStyle = '#d8d2cf';
-    if (p.id === 'floor' || p.id === 'snare') { // legs; the toms hang on the kick
-      const out = p.id === 'floor' ? 1 : 0.6;
-      for (const s of [-1, 1]) {
-        g.beginPath(); g.moveTo(cx + s * rx * 0.95, cy + d * 0.5);
-        g.lineTo(cx + s * rx * out, Math.max(p.floor, cy + d + ry)); g.stroke();
-      }
-    }
-    const lacquer = g.createLinearGradient(cx - rx, 0, cx + rx, 0);
-    const c = p.id === 'snare' ? ['#8f8a8a', '#f5f1ef', '#b5afae'] : ['#0b6964', '#3fe0d4', '#0d7a74'];
-    lacquer.addColorStop(0, c[0]); lacquer.addColorStop(0.3, c[1]); lacquer.addColorStop(1, c[2]);
-    g.fillStyle = lacquer;
-    g.beginPath();
-    g.moveTo(cx - rx, cy); g.lineTo(cx - rx, cy + d);
-    g.ellipse(cx, cy + d, rx, ry, 0, Math.PI, 0, true);
-    g.lineTo(cx + rx, cy); g.closePath(); g.fill();
-    g.strokeStyle = '#f0eae7';
-    g.beginPath(); g.ellipse(cx, cy + d, rx, ry, 0, 0, Math.PI); g.stroke();
-    for (const a of [0.2, 0.4, 0.6, 0.8]) {
-      const x = cx + Math.cos(a * Math.PI) * rx, y = cy + Math.sin(a * Math.PI) * ry;
-      g.beginPath(); g.moveTo(x, y + d * 0.15); g.lineTo(x, y + d * 0.85); g.stroke();
-    }
-    g.fillStyle = '#fff6ee'; ellipse(cx, cy + dip, rx, ry); g.fill();
-    if (glow) { g.globalAlpha = glow; g.fillStyle = '#ff6a4d'; g.fill(); g.globalAlpha = 1; }
-    g.lineWidth = u * 0.045; ellipse(cx, cy, rx, ry); g.stroke();
+    return;
   }
-  g.restore();
-  if (glow && !calm.matches) {
-    g.save();
-    g.globalAlpha = glow; g.strokeStyle = '#ff6a4d'; g.lineWidth = u * 0.05 * glow;
-    const s = 1.1 + age * 2.2;
-    ellipse(cx, cy, rx * s, ry * s); g.stroke();
-    g.restore();
+  const ry = r * 0.36, d = depth * r;
+  const lacquer = g.createLinearGradient(cx - r, 0, cx + r, 0);
+  const c = id === 'snare' ? ['#8f8a8a', '#f5f1ef', '#b5afae'] : ['#0b6964', '#3fe0d4', '#0d7a74'];
+  lacquer.addColorStop(0, c[0]); lacquer.addColorStop(0.3, c[1]); lacquer.addColorStop(1, c[2]);
+  g.lineWidth = r * 0.07;
+  g.fillStyle = lacquer;
+  g.beginPath();
+  g.moveTo(cx - r, cy); g.lineTo(cx - r, cy + d);
+  g.ellipse(cx, cy + d, r, ry, 0, Math.PI, 0, true);
+  g.lineTo(cx + r, cy); g.closePath(); g.fill();
+  g.strokeStyle = '#f0eae7';
+  g.beginPath(); g.ellipse(cx, cy + d, r, ry, 0, 0, Math.PI); g.stroke();
+  for (const a of [0.2, 0.4, 0.6, 0.8]) {
+    const x = cx + Math.cos(a * Math.PI) * r, y = cy + Math.sin(a * Math.PI) * ry;
+    g.beginPath(); g.moveTo(x, y + d * 0.15); g.lineTo(x, y + d * 0.85); g.stroke();
+  }
+  g.fillStyle = '#fff6ee'; ellipse(cx, cy + (calm.matches ? 0 : glow * r * 0.06), r, ry); g.fill();
+  ellipse(cx, cy, r, ry); g.stroke();
+}
+
+function drawZones(v, now) {
+  const size = Math.min(v.r - v.l, v.b - v.t), line = size * 0.008;
+  const all = areas(v), padH = v.b - all[5].t;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  all.forEach((a, i) => {
+    const id = pieceIn(i);
+    if (!id) return;
+    const z = zones[i], age = (now - z.hitAt) / 1000, glow = Math.max(0, 1 - age / 0.35);
+    const w = a.r - a.l, h = a.b - a.t, cx = (a.l + a.r) / 2, foot = i > 3;
+    if (foot) { g.fillStyle = '#3a0f1ae0'; g.fillRect(a.l, a.t, w, h); }
+    if (glow) { // the whole zone lights up
+      g.globalAlpha = glow * (0.55 + 0.35 * z.force);
+      g.fillStyle = '#ff6a4d';
+      g.fillRect(a.l, a.t, w, h);
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = '#fff6ee'; g.lineWidth = glow ? line * 2.5 : line;
+    g.strokeRect(a.l, a.t, w, h);
+
+    const text = size * (foot ? 0.036 : 0.06) * (1 + (calm.matches ? 0 : glow * 0.25));
+    const free = foot ? h : i > 1 ? h - padH : h; // above the pedals
+    let y = a.t + free * 0.5;
+    if (!foot) {
+      const r = Math.min(w * 0.3, free * 0.34);
+      g.globalAlpha = live ? 0.85 : 1;
+      drawPiece(id, cx, a.t + free * 0.36, r, age, z.force);
+      g.globalAlpha = 1;
+      y = a.t + free * 0.36 + r * (PIECES[id].kind === 'cymbal' ? 0.95 : PIECES[id].depth + 0.42) + text * 0.6;
+      y = Math.min(y, a.t + free - text * 0.6);
+    }
+    g.font = `600 ${text}px Outfit, system-ui, sans-serif`;
+    g.lineWidth = text * 0.22; g.lineJoin = 'round'; g.strokeStyle = '#230810';
+    const label = PIECES[id].name + (z.hits ? `  ${z.hits}` : '');
+    g.strokeText(label, cx, y, w * 0.92);
+    g.fillStyle = '#fff6ee';
+    g.fillText(label, cx, y, w * 0.92);
+  });
+  // A ring where each stroke landed.
+  if (!calm.matches) for (const z of zones) {
+    const age = (now - z.hitAt) / 1000;
+    if (z.x === null || age > 0.35) continue;
+    g.globalAlpha = 1 - age / 0.35; g.strokeStyle = '#fff'; g.lineWidth = line * 3;
+    ellipse(z.x, z.y, size * (0.03 + age * 0.4), size * (0.03 + age * 0.4)); g.stroke();
+    g.globalAlpha = 1;
   }
 }
 
@@ -416,46 +494,22 @@ function drawPlayer() {
 }
 
 function draw() {
-  const now = performance.now();
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, view.width, view.height);
-  const t = transform();
-  g.setTransform(t.k, 0, 0, t.k, t.x, t.y);
-  if (live && video.readyState >= 2) {
-    g.save(); g.translate(frame.w, 0); g.scale(-1, 1);
-    g.drawImage(video, 0, 0, frame.w, frame.h);
-    g.restore();
-    g.fillStyle = '#23081040'; g.fillRect(0, 0, frame.w, frame.h);
-  } else {
-    // An empty stage: a rug under a pool of light.
-    const { w, h } = frame, light = g.createRadialGradient(w / 2, h * 0.4, 0, w / 2, h * 0.4, Math.max(w, h) * 0.6);
+  const v = transform();
+  g.setTransform(v.k, 0, 0, v.k, v.x, v.y);
+  if (!live) { // an empty stage under a pool of light
+    const { w, h } = frame, light = g.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45, Math.max(w, h) * 0.6);
     light.addColorStop(0, '#8a2f3f'); light.addColorStop(1, '#23081000');
-    g.fillStyle = light; g.fillRect(-w, -h, w * 3, h * 3);
-    const { unit: u, floor } = pieces[0];
-    g.fillStyle = '#6b1f2f'; ellipse(w / 2, floor, u * 2.1, u * 0.3); g.fill();
-    g.strokeStyle = '#d98a72'; g.lineWidth = u * 0.025; ellipse(w / 2, floor, u * 1.98, u * 0.25); g.stroke();
+    g.fillStyle = light; g.fillRect(v.l, v.t, v.r - v.l, v.b - v.t);
   }
-  // Over the picture the kit is slightly see-through, so the player stays visible.
-  for (const p of pieces) {
-    g.globalAlpha = live ? 0.78 : 1;
-    drawPiece(p, now);
-  }
-  g.globalAlpha = 1;
+  drawZones(v, performance.now());
   if (live && pose) drawPlayer();
-}
-
-let trackingFault = 0;
-function loop() {
-  try { track(); trackingFault = 0; } catch (e) {
-    console.error(e);
-    if (++trackingFault > 30) { trackingFault = 0; end(); say('Body tracking stopped working. Press Start to try again'); }
-  }
-  draw();
-  requestAnimationFrame(loop);
+  requestAnimationFrame(draw);
 }
 
 const watchSize = new ResizeObserver(resize);
 watchSize.observe(stage);
 watchSize.observe($('intro'));
 resize();
-loop();
+draw();

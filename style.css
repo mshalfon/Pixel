@@ -10,7 +10,8 @@ h1{margin:0;font:400 32px/1.05 Shrikhand,Georgia,serif;white-space:nowrap}
 #status{margin:0;flex:1;color:var(--soft);line-height:1.2}
 #stage{position:relative;flex:1;min-height:0;background:var(--deep);overflow:hidden}
 #view{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation;cursor:pointer}
-#video{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1);visibility:hidden}
+.live #video{visibility:visible}
 #intro{position:absolute;inset:auto 0 0;padding:14px 16px;text-align:center;background:#230810d9}
 #intro p{margin:0 auto 10px;max-width:90ch;text-wrap:balance}
 #intro div{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-bottom:8px}

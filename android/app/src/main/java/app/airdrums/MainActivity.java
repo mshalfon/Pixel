@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -76,6 +77,12 @@ public class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", Map.of(),
                         new ByteArrayInputStream(new byte[0]));
             }
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            recreate(); // Android stopped the page, for example for lack of memory: open it again
+            return true;
         }
 
         @Override

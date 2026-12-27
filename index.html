@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Air drums</title>
-<meta name="claude:search" content="A webcam air drum kit. The page watches the player through the camera, tracks hands and feet, and plays a drawn drum kit laid over the live picture. Swing to hit snare, toms and cymbals, tap a foot for the kick and hi-hat. Has a recorded real kit and a drum machine, a metronome, and mouse and keyboard play. Virtual drums, motion drums, body tracking instrument.">
+<meta name="claude:search" content="A webcam air drum kit. The page watches the player through the camera and splits the screen into four big drum zones around them. A quick downward stroke in a zone plays its drum and lights it up, and foot taps play the kick and hi-hat pedal. Has a recorded real kit and a drum machine, a metronome, and mouse and keyboard play. Virtual drums, motion drums, body tracking instrument.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,10 +15,10 @@
 </header>
 
 <main id="stage">
-  <canvas id="view" aria-label="Drum kit. Click a drum to play it."></canvas>
   <video id="video" playsinline muted></video>
+  <canvas id="view" aria-label="Four drum zones and two pedals. Click one to play it."></canvas>
   <section id="intro">
-    <p>Swing your hands to hit the drums. Tap your right foot for the kick, your left for the hi-hat pedal.</p>
+    <p>The screen is split into four drums. Strike down with either hand inside one to play it. Tap your right foot for the kick, your left for the pedal.</p>
     <div>
       <button id="start" class="go">Start camera</button>
       <button id="pick">Use a video file</button>
@@ -30,8 +30,12 @@
 
 <form id="controls">
   <button type="button" id="stop" hidden>Stop camera</button>
-  <button type="button" id="refit" hidden>Fit kit to me</button>
+  <button type="button" id="refit" hidden>Centre on me</button>
   <label>Sound <select id="kit"><option value="studio">Real drums</option><option value="machine">Drum machine</option></select></label>
+  <label>Top left <select id="zone0"><option value="hat" selected>Hi-hat</option><option value="crash">Crash</option><option value="ride">Ride</option><option value="snare">Snare</option><option value="tom1">High tom</option><option value="tom2">Mid tom</option><option value="floor">Floor tom</option></select></label>
+  <label>Top right <select id="zone1"><option value="hat">Hi-hat</option><option value="crash" selected>Crash</option><option value="ride">Ride</option><option value="snare">Snare</option><option value="tom1">High tom</option><option value="tom2">Mid tom</option><option value="floor">Floor tom</option></select></label>
+  <label>Bottom left <select id="zone2"><option value="hat">Hi-hat</option><option value="crash">Crash</option><option value="ride">Ride</option><option value="snare" selected>Snare</option><option value="tom1">High tom</option><option value="tom2">Mid tom</option><option value="floor">Floor tom</option></select></label>
+  <label>Bottom right <select id="zone3"><option value="hat">Hi-hat</option><option value="crash">Crash</option><option value="ride">Ride</option><option value="snare">Snare</option><option value="tom1">High tom</option><option value="tom2">Mid tom</option><option value="floor" selected>Floor tom</option></select></label>
   <label>Left foot <select id="leftfoot"><option value="hat">Hi-hat pedal</option><option value="kick">Second kick</option><option value="off">Off</option></select></label>
   <label>Volume <input id="volume" type="range" min="0" max="1.5" step="0.05" value="1"></label>
   <label>Sensitivity <input id="sens" type="range" min="0.5" max="2" step="0.05" value="1"></label>
