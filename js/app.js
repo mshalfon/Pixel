@@ -216,14 +216,14 @@ function fit(p, t) {
   if (scale < 8) return;
   const now = { ...mid, scale, t };
   still.push(now);
-  while (still.length && t - still[0].t > 900) still.shift();
+  while (still.length && t - still[0].t > 1500) still.shift();
   if (anchor) {
     const ratio = scale / anchor.scale;
     const away = Math.hypot(mid.x - anchor.x, mid.y - anchor.y) > anchor.scale * 0.8 || ratio > 1.35 || ratio < 0.72;
     if (!away) { strayed = t; return; }
     if (t - strayed < 1200) return;
   } else say('Hold still for a moment while the kit fits to you');
-  if (still.length < 6 || t - still[0].t < 700) return;
+  if (still.length < 3 || t - still[0].t < 700) return;
   if (still.some(s => Math.hypot(s.x - mid.x, s.y - mid.y) > scale * 0.25 || Math.abs(s.scale / scale - 1) > 0.2)) return;
   const middle = key => still.map(s => s[key]).sort((m, n) => m - n)[still.length >> 1];
   anchor = { x: middle('x'), y: middle('y'), scale: middle('scale') };
