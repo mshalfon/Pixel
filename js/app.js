@@ -1,4 +1,5 @@
 import { PIECES, pieceAt, DrumSound } from './kit.js';
+import { measure, typical, follow, nobody, arrange } from './body.js';
 import { handStroke, footStroke } from './strokes.js';
 
 const $ = id => document.getElementById(id);
@@ -48,23 +49,12 @@ setInterval(() => {
 // ---------- layout ----------
 // All drawing happens in "frame" pixels: those of the video, or of the stage without one.
 let frame = { w: 1280, h: 720 };
-let anchor = null; // where the player is: {x, y, scale}, once fitted
+let body = null; // the player's place and proportions, once measured
 let hatOpen = false;
 const pieces = PIECES.map(p => ({ ...p, hitAt: -1e9, force: 0 }));
 
 function layout() {
-  const { w, h } = frame;
-  const scale = anchor?.scale ?? Math.min(w / 4.2, h / 4);
-  const ax = anchor?.x ?? w / 2, ay = anchor?.y ?? h / 2 - scale * 1.18;
-  const flip = $('lefty').checked ? -1 : 1;
-  for (const p of pieces) {
-    p.prx = p.rx * scale;
-    p.pry = p.ry * scale;
-    const m = p.prx * 0.75; // keep every piece reachable inside the picture
-    p.cx = Math.min(w - m, Math.max(m, ax + p.x * scale * flip));
-    p.cy = Math.min(h - p.pry - scale * 0.08, Math.max(p.pry + scale * 0.1, ay + p.y * scale));
-    p.scale = scale;
-  }
+  arrange(pieces, body ?? nobody(frame.w, frame.h), frame, $('lefty').checked ? -1 : 1);
 }
 
 function resize() {
@@ -96,7 +86,7 @@ view.addEventListener('pointerdown', async e => {
   const x = ((e.clientX - r.left) * q - t.x) / t.k, y = ((e.clientY - r.top) * q - t.y) / t.k;
   // The piece drawn on top wins; the shell below a drum head counts too.
   const p = [...pieces].reverse().find(p => {
-    const dy = p.kind === 'drum' && y > p.cy ? Math.max(0, y - p.cy - p.depth * p.scale) : y - p.cy;
+    const dy = p.kind === 'drum' && y > p.cy ? Math.max(0, y - p.cy - p.depth * p.unit) : y - p.cy;
     return Math.hypot((x - p.cx) / p.prx, dy / Math.max(p.pry, 16 / t.k)) < 1.1;
   });
   await wakeSound();
@@ -141,17 +131,18 @@ const limbs = {
     { knee: 26, heel: 30, toe: 32, side: 1 },
   ].map(f => ({ ...f, toeStroke: footStroke(), kneeStroke: footStroke(), last: -1e9, floor: null, at: null })),
 };
-let pose = null, lastSeen = 0, still = [], strayed = 0;
+let pose = null, lastSeen = 0, seen = [];
 
-function readBody(points, t) {
+function readBody(points, metres, t) {
   // Mirror, so that the picture behaves like a mirror.
   const p = points.map(q => ({ x: (1 - q.x) * frame.w, y: q.y * frame.h, v: q.visibility ?? 1 }));
   pose = p;
   lastSeen = t;
-  const ls = p[11], rs = p[12];
-  if (ls.v > SEEN && rs.v > SEEN) fit(p, t);
-  if (!anchor) return;
-  const unit = anchor.scale, sens = +$('sens').value;
+  fit(measure(p, metres, frame.h), t);
+  if (!body) return;
+  const { unit } = body, sens = +$('sens').value;
+  // Strokes are movements relative to the body, so walking about plays nothing.
+  const height = y => (y - body.y) / unit;
 
   for (const h of limbs.hands) {
     const e = p[h.elbow], w = p[h.wrist], i = p[h.index];
@@ -165,7 +156,7 @@ function readBody(points, t) {
     h.tip = { x: w.x + dx, y: w.y + dy };
     h.trail.push(h.tip);
     if (h.trail.length > 6) h.trail.shift();
-    const force = h.stroke.update(t, h.tip.y / unit, sens);
+    const force = h.stroke.update(t, height(h.tip.y), sens);
     if (force) {
       const target = pieceAt(pieces, h.tip.x, h.tip.y);
       if (target) strike(target.id, force);
@@ -176,13 +167,13 @@ function readBody(points, t) {
     const toe = p[f.toe], knee = p[f.knee];
     let force = 0;
     f.at = toe.v > SEEN && toe.y < frame.h ? toe : null;
-    if (f.at) force = f.toeStroke.update(t, toe.y / unit, sens); else f.toeStroke.reset();
-    if (knee.v > SEEN && knee.y < frame.h) force = Math.max(force, f.kneeStroke.update(t, knee.y / unit, sens)); else f.kneeStroke.reset();
+    if (f.at) force = f.toeStroke.update(t, height(toe.y), sens); else f.toeStroke.reset();
+    if (knee.v > SEEN && knee.y < frame.h) force = Math.max(force, f.kneeStroke.update(t, height(knee.y), sens)); else f.kneeStroke.reset();
     const role = f.side === ($('lefty').checked ? 0 : 1) ? 'kick' : $('leftfoot').value;
 
     if (role === 'hat' && f.at) {
       // Floor level: drops at once with the foot, forgets slowly while it is raised.
-      const y = toe.y / unit;
+      const y = height(toe.y);
       f.floor = f.floor === null ? y : Math.max(y, f.floor - 0.0015);
       hatOpen = f.floor - y > 0.14;
     } else if (role !== 'kick') hatOpen = false;
@@ -206,29 +197,22 @@ function readBody(points, t) {
     : 'Hands ready. Step back until your feet show to play the kick');
 }
 
-// Puts the kit around the player once they hold still, and again if they move away.
-function fit(p, t) {
-  const [a, b, c, d] = [p[11], p[12], p[23], p[24]];
-  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  let scale = Math.hypot(a.x - b.x, a.y - b.y);
-  if (c.v > SEEN && d.v > SEEN) // turned sideways, shoulders look narrow; the torso does not
-    scale = Math.max(scale, 0.65 * Math.hypot(mid.x - (c.x + d.x) / 2, mid.y - (c.y + d.y) / 2));
-  if (scale < 8) return;
-  const now = { ...mid, scale, t };
-  still.push(now);
-  while (still.length && t - still[0].t > 1500) still.shift();
-  if (anchor) {
-    const ratio = scale / anchor.scale;
-    const away = Math.hypot(mid.x - anchor.x, mid.y - anchor.y) > anchor.scale * 0.8 || ratio > 1.35 || ratio < 0.72;
-    if (!away) { strayed = t; return; }
-    if (t - strayed < 1200) return;
-  } else say('Hold still for a moment while the kit fits to you');
-  if (still.length < 3 || t - still[0].t < 700) return;
-  if (still.some(s => Math.hypot(s.x - mid.x, s.y - mid.y) > scale * 0.25 || Math.abs(s.scale / scale - 1) > 0.2)) return;
-  const middle = key => still.map(s => s[key]).sort((m, n) => m - n)[still.length >> 1];
-  anchor = { x: middle('x'), y: middle('y'), scale: middle('scale') };
-  strayed = t;
-  forgetMotion();
+// Builds the kit around the player after a moment of measuring, then moves it with them.
+function fit(now, t) {
+  if (!now) return;
+  const before = seen.at(-1)?.t ?? t;
+  seen.push({ ...now, t });
+  while (t - seen[0].t > 1500) seen.shift();
+  if (body) {
+    body = follow(body, typical(seen), Math.min(0.25, (t - before) / 1000));
+  } else {
+    say('Hold still for a moment while the kit is measured to you');
+    if (seen.length < 3 || t - seen[0].t < 700) return;
+    const all = typical(seen);
+    if (seen.some(s => Math.hypot(s.x - all.x, s.y - all.y) > all.unit * 0.3 || Math.abs(s.unit / all.unit - 1) > 0.25)) return;
+    body = all;
+    forgetMotion();
+  }
   layout();
 }
 function forgetMotion() {
@@ -243,12 +227,12 @@ function track() {
   lastFrame = video.currentTime;
   if (frame.w !== video.videoWidth || frame.h !== video.videoHeight) { // first frame, or a rotated phone
     frame = { w: video.videoWidth, h: video.videoHeight };
-    anchor = null; still = [];
+    body = null; seen = [];
     layout();
   }
   const t = performance.now();
-  const found = landmarker.detectForVideo(video, t).landmarks[0];
-  if (found) readBody(found, t);
+  const { landmarks: [found], worldLandmarks: [metres] } = landmarker.detectForVideo(video, t);
+  if (found) readBody(found, metres, t);
   else if (t - lastSeen > 600) {
     pose = null;
     for (const h of limbs.hands) h.tip = null;
@@ -272,7 +256,7 @@ async function begin(open) {
     await video.play();
     await sound.ready;
     live = true;
-    anchor = null; still = []; lastFrame = -1; lastSeen = performance.now();
+    body = null; seen = []; lastFrame = -1; lastSeen = performance.now();
     forgetMotion();
     $('intro').hidden = true;
     $('stop').hidden = $('refit').hidden = false;
@@ -301,7 +285,7 @@ function end() {
   video.removeAttribute('src');
   if (fileUrl) URL.revokeObjectURL(fileUrl);
   fileUrl = null;
-  pose = anchor = null;
+  pose = body = null;
   for (const h of limbs.hands) h.tip = null;
   forgetMotion();
   $('intro').hidden = false;
@@ -326,7 +310,7 @@ $('file').addEventListener('change', () => {
   if (f) begin(async () => { fileUrl = URL.createObjectURL(f); video.loop = true; video.src = fileUrl; });
 });
 $('stop').addEventListener('click', end);
-$('refit').addEventListener('click', () => { anchor = null; still = []; layout(); });
+$('refit').addEventListener('click', () => { body = null; seen = []; layout(); });
 
 // ---------- drawing ----------
 const ellipse = (x, y, rx, ry) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); };
@@ -334,13 +318,15 @@ const ellipse = (x, y, rx, ry) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0,
 function drawPiece(p, now) {
   const age = (now - p.hitAt) / 1000;
   const glow = Math.max(0, 1 - age / 0.28) * (0.4 + 0.6 * p.force);
-  const { cx, cy, prx: rx, pry: ry, scale: u } = p;
+  const { cx, cy, prx: rx, pry: ry, unit: u } = p;
   g.save();
   g.lineWidth = u * 0.03;
   if (p.kind === 'cymbal') {
     const tilt = calm.matches ? 0 : Math.sin(age * 22) * Math.exp(-age * 4) * 0.22 * p.force;
     g.strokeStyle = '#d8d2cf';
-    g.beginPath(); g.moveTo(cx, cy - ry * 0.6); g.lineTo(cx, cy + u * 0.75); g.stroke();
+    const foot = Math.max(p.floor, cy + u * 0.4);
+    g.beginPath(); g.moveTo(cx, cy - ry * 0.6); g.lineTo(cx, foot - u * 0.3);
+    g.moveTo(cx - u * 0.28, foot); g.lineTo(cx, foot - u * 0.3); g.lineTo(cx + u * 0.28, foot); g.stroke();
     const plate = (dy, a) => {
       g.save();
       g.translate(cx, cy + dy); g.rotate(a);
@@ -368,6 +354,14 @@ function drawPiece(p, now) {
     g.fillText('drums', cx, cy + u * 0.13);
   } else {
     const d = p.depth * u, dip = calm.matches ? 0 : glow * u * 0.03;
+    g.strokeStyle = '#d8d2cf';
+    if (p.id === 'floor' || p.id === 'snare') { // legs; the toms hang on the kick
+      const out = p.id === 'floor' ? 1 : 0.6;
+      for (const s of [-1, 1]) {
+        g.beginPath(); g.moveTo(cx + s * rx * 0.95, cy + d * 0.5);
+        g.lineTo(cx + s * rx * out, Math.max(p.floor, cy + d + ry)); g.stroke();
+      }
+    }
     const lacquer = g.createLinearGradient(cx - rx, 0, cx + rx, 0);
     const c = p.id === 'snare' ? ['#8f8a8a', '#f5f1ef', '#b5afae'] : ['#0b6964', '#3fe0d4', '#0d7a74'];
     lacquer.addColorStop(0, c[0]); lacquer.addColorStop(0.3, c[1]); lacquer.addColorStop(1, c[2]);
@@ -397,7 +391,7 @@ function drawPiece(p, now) {
 }
 
 function drawPlayer() {
-  const u = anchor?.scale ?? frame.h / 6;
+  const u = body?.unit ?? frame.h / 6;
   g.lineCap = 'round';
   for (const h of limbs.hands) {
     if (!h.tip) continue;
@@ -437,7 +431,7 @@ function draw() {
     const { w, h } = frame, light = g.createRadialGradient(w / 2, h * 0.4, 0, w / 2, h * 0.4, Math.max(w, h) * 0.6);
     light.addColorStop(0, '#8a2f3f'); light.addColorStop(1, '#23081000');
     g.fillStyle = light; g.fillRect(-w, -h, w * 3, h * 3);
-    const u = pieces[0].scale, floor = pieces[0].cy + pieces[0].pry * 0.95;
+    const { unit: u, floor } = pieces[0];
     g.fillStyle = '#6b1f2f'; ellipse(w / 2, floor, u * 2.1, u * 0.3); g.fill();
     g.strokeStyle = '#d98a72'; g.lineWidth = u * 0.025; ellipse(w / 2, floor, u * 1.98, u * 0.25); g.stroke();
   }

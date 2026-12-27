@@ -1,16 +1,20 @@
 // The drum kit: where each piece sits, and how it sounds.
 
-// Positions are in shoulder widths from the midpoint between the shoulders, as
-// the player sees the mirrored picture (x right, y down).
+// Sizes are those of real drums, in shoulder widths (about 36 cm): a 14 inch snare
+// is one shoulder width across. Places are where a drummer sets them up:
+//   up     height on the torso, 0 at the shoulders and 1 at the hips
+//   side   distance from the middle of the body, plus
+//   reach  this share of the player's arm length
+// Left is minus, as in the mirrored picture. body.js turns this into pixels.
 export const PIECES = [
-  { id: 'kick',  name: 'Kick',      key: ' ', x: 0.05,  y: 2.3,   rx: 0.62, ry: 0.56, kind: 'kick' },
-  { id: 'crash', name: 'Crash',     key: 'y', x: -1.2,  y: -0.35, rx: 0.52, ry: 0.15, kind: 'cymbal' },
-  { id: 'ride',  name: 'Ride',      key: 'l', x: 1.35,  y: -0.05, rx: 0.56, ry: 0.16, kind: 'cymbal' },
-  { id: 'tom1',  name: 'High tom',  key: 'u', x: -0.42, y: 0.62,  rx: 0.36, ry: 0.15, depth: 0.32, kind: 'drum' },
-  { id: 'tom2',  name: 'Mid tom',   key: 'i', x: 0.42,  y: 0.62,  rx: 0.38, ry: 0.16, depth: 0.36, kind: 'drum' },
-  { id: 'hat',   name: 'Hi-hat',    key: 'j', x: -1.4,  y: 0.75,  rx: 0.42, ry: 0.12, kind: 'cymbal' },
-  { id: 'snare', name: 'Snare',     key: 'f', x: -0.6,  y: 1.4,   rx: 0.44, ry: 0.18, depth: 0.24, kind: 'drum' },
-  { id: 'floor', name: 'Floor tom', key: 'k', x: 1.05,  y: 1.35,  rx: 0.48, ry: 0.19, depth: 0.55, kind: 'drum' },
+  { id: 'kick',  name: 'Kick',      key: ' ', rx: 0.76, ry: 0.74, kind: 'kick' }, // 22 inch
+  { id: 'crash', name: 'Crash',     key: 'y', up: -0.22, side: -0.5,  reach: -0.42, rx: 0.56, ry: 0.15, kind: 'cymbal' }, // 16
+  { id: 'ride',  name: 'Ride',      key: 'l', up: 0.12,  side: 0.5,   reach: 0.66,  rx: 0.68, ry: 0.18, kind: 'cymbal' }, // 20
+  { id: 'tom1',  name: 'High tom',  key: 'u', up: 0.56,  side: -0.44, reach: 0,     rx: 0.42, ry: 0.15, depth: 0.34, kind: 'drum' }, // 12
+  { id: 'tom2',  name: 'Mid tom',   key: 'i', up: 0.56,  side: 0.47,  reach: 0,     rx: 0.46, ry: 0.16, depth: 0.38, kind: 'drum' }, // 13
+  { id: 'hat',   name: 'Hi-hat',    key: 'j', up: 0.74,  side: -0.5,  reach: -0.62, rx: 0.48, ry: 0.13, kind: 'cymbal' }, // 14
+  { id: 'snare', name: 'Snare',     key: 'f', up: 1.08,  side: -0.38, reach: 0,     rx: 0.5,  ry: 0.18, depth: 0.2, kind: 'drum' }, // 14
+  { id: 'floor', name: 'Floor tom', key: 'k', up: 1.1,   side: 0.5,   reach: 0.42,  rx: 0.56, ry: 0.2,  depth: 0.58, kind: 'drum' }, // 16
 ];
 
 // Which piece a stick tip at (x, y) is aiming at. pieces carry cx, cy, prx, pry in pixels.

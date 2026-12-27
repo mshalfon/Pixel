@@ -26,7 +26,9 @@ build from another computer over it: uninstall the old one first.
 ## Play it
 
 1. Press **Start camera** and stand or sit facing it, in good light, with your
-   whole body in the picture. Hold still for a second while the kit fits to you.
+   whole body in the picture. Hold still for a second while the kit is measured to you.
+   It is then built like a real one: snare at your hips, toms at your ribs, cymbals
+   by your shoulders, side pieces within arm's reach. It moves when you move.
 2. Swing your hands. A drum sounds when a fast downward stroke stops at it.
 3. Tap your right foot (or lift and drop the knee) for the kick. The left foot
    works the hi-hat pedal: keep it raised for an open hi-hat.
@@ -40,9 +42,10 @@ toms, Y crash, L ride.
 
 | File | Role |
 | --- | --- |
-| `js/app.js` | Camera, body tracking, fitting the kit, drawing |
+| `js/app.js` | Camera, body tracking, drawing |
 | `js/strokes.js` | Turns movement into drum strokes; tune thresholds here |
-| `js/kit.js` | Kit layout, sample playback and the synthesised drum machine |
+| `js/body.js` | Measures the player and places the kit around them |
+| `js/kit.js` | Drum sizes and places, sample playback and the synthesised drum machine |
 | `sounds/` | Recordings of a real drum kit (public domain, see its README) |
 | `fonts/` | Outfit and Shrikhand (SIL Open Font License) |
 | `vendor/mediapipe/` | Google MediaPipe tasks-vision 1.4.0 and its pose model (Apache 2.0) |

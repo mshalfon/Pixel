@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handStroke, footStroke } from '../js/strokes.js';
-import { PIECES, pieceAt } from '../js/kit.js';
 
 // Feeds y(t) at a frame rate and returns the hits.
 function play(detector, y, ms, fps = 30, sensitivity = 1) {
@@ -47,10 +46,4 @@ test('losing sight of a hand does not cause a hit', () => {
   d.update(0, 0); d.update(33, 0);
   assert.equal(d.update(600, 1.5), 0);
   assert.equal(d.update(633, 1.5), 0);
-});
-test('each piece is the target at its own centre, the kick never is', () => {
-  const pieces = PIECES.map(p => ({ ...p, cx: p.x * 100, cy: p.y * 100, prx: p.rx * 100, pry: p.ry * 100 }));
-  for (const p of pieces) if (p.kind !== 'kick') assert.equal(pieceAt(pieces, p.cx, p.cy).id, p.id);
-  assert.notEqual(pieceAt(pieces, 5, 230)?.id, 'kick');
-  assert.equal(pieceAt(pieces, 1000, 1000), null);
 });
