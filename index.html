@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Air drums</title>
-<meta name="claude:search" content="A webcam air drum kit. The page watches the player through the camera, tracks hands and feet, and plays a drawn drum kit laid over the live picture. Swing to hit snare, toms and cymbals, tap a foot for the kick and hi-hat. Has two sound kits, a metronome, and mouse and keyboard play. Virtual drums, motion drums, body tracking instrument.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&family=Shrikhand&display=swap">
+<meta name="claude:search" content="A webcam air drum kit. The page watches the player through the camera, tracks hands and feet, and plays a drawn drum kit laid over the live picture. Swing to hit snare, toms and cymbals, tap a foot for the kick and hi-hat. Has a recorded real kit and a drum machine, a metronome, and mouse and keyboard play. Virtual drums, motion drums, body tracking instrument.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -32,7 +31,7 @@
 <form id="controls">
   <button type="button" id="stop" hidden>Stop camera</button>
   <button type="button" id="refit" hidden>Fit kit to me</button>
-  <label>Sound <select id="kit"><option value="studio">Studio</option><option value="machine">Drum machine</option></select></label>
+  <label>Sound <select id="kit"><option value="studio">Real drums</option><option value="machine">Drum machine</option></select></label>
   <label>Left foot <select id="leftfoot"><option value="hat">Hi-hat pedal</option><option value="kick">Second kick</option><option value="off">Off</option></select></label>
   <label>Volume <input id="volume" type="range" min="0" max="1.5" step="0.05" value="1"></label>
   <label>Sensitivity <input id="sens" type="range" min="0.5" max="2" step="0.05" value="1"></label>

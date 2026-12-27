@@ -1,0 +1,35 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.airdrums'
+    compileSdk 36
+    buildToolsVersion '36.1.0'
+    defaultConfig {
+        applicationId 'app.airdrums'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    androidResources { noCompress 'task', 'wav' }
+}
+
+// The app shows the web page at the top of this repository, so bundle a copy of it.
+abstract class CopyWeb extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE) abstract ConfigurableFileCollection getSource()
+    @OutputDirectory abstract DirectoryProperty getOutput()
+    @javax.inject.Inject abstract FileSystemOperations getFs()
+    @TaskAction void run() { fs.sync { from source.asFileTree; into output.dir('web') } }
+}
+def copyWeb = tasks.register('copyWeb', CopyWeb) {
+    source.from(fileTree(rootDir.parentFile) {
+        include 'index.html', 'style.css', 'js/**', 'fonts/**', 'sounds/**', 'vendor/**'
+    })
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.assets.addGeneratedSourceDirectory(copyWeb) { it.output }
+}

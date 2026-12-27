@@ -76,45 +76,35 @@ async function render(seconds, build) {
   return buf;
 }
 
-const HAT = [317, 465, 541, 812, 1137, 1423];
 const CRASH = [263, 401, 587, 733, 1049, 1381, 1733, 2217];
-const RIDE = [419, 623, 887, 1301, 1979, 2633];
 
-const RECIPES = {
-  studio: {
-    kick: [0.6, s => { s.tone(150, 48, 0.09, 1, 0.42); s.noise(0.5, 0.02, [s.filter('bandpass', 3200)]); }],
-    snare: [0.5, s => {
-      s.tone(270, 185, 0.03, 0.6, 0.16); s.tone(410, 330, 0.03, 0.25, 0.09);
-      s.noise(0.8, 0.24, [s.filter('highpass', 1400), s.filter('peaking', 4500)]);
-    }],
-    tom1: [0.7, s => { s.tone(260, 165, 0.09, 1, 0.45); s.noise(0.2, 0.04, [s.filter('lowpass', 2500)]); }],
-    tom2: [0.8, s => { s.tone(205, 125, 0.1, 1, 0.55); s.noise(0.2, 0.04, [s.filter('lowpass', 2200)]); }],
-    floor: [1.1, s => { s.tone(150, 82, 0.12, 1, 0.8); s.noise(0.2, 0.05, [s.filter('lowpass', 1800)]); }],
-    hat: [0.12, s => { s.metal(HAT, 1, 0.07, [s.filter('highpass', 7000)]); s.noise(0.5, 0.06, [s.filter('highpass', 8000)]); }],
-    hatOpen: [0.9, s => { s.metal(HAT, 1, 0.7, [s.filter('highpass', 6500)]); s.noise(0.5, 0.6, [s.filter('highpass', 7500)]); }],
-    pedal: [0.1, s => { s.noise(0.6, 0.05, [s.filter('bandpass', 5200, 1.2)], 0.004); }],
-    crash: [2.6, s => {
-      s.metal(CRASH, 0.8, 2.0, [s.filter('highpass', 3200)]);
-      s.noise(0.9, 2.2, [s.filter('highpass', 4200)], 0.004); s.noise(0.5, 0.25, [s.filter('bandpass', 2400)]);
-    }],
-    ride: [2.0, s => {
-      s.metal(RIDE, 0.7, 1.6, [s.filter('highpass', 4800)]);
-      s.tone(3150, 3140, 0.1, 0.12, 0.5); s.noise(0.2, 0.9, [s.filter('highpass', 7500)]);
-    }],
-  },
-  machine: {
-    kick: [1.1, s => { s.tone(130, 42, 0.06, 1, 0.95); s.noise(0.2, 0.01, [s.filter('highpass', 1000)]); }],
-    snare: [0.4, s => { s.tone(240, 180, 0.02, 0.6, 0.12); s.noise(0.7, 0.18, [s.filter('highpass', 2500)]); }],
-    tom1: [0.6, s => s.tone(330, 210, 0.15, 1, 0.4)],
-    tom2: [0.7, s => s.tone(250, 150, 0.18, 1, 0.5)],
-    floor: [0.9, s => s.tone(170, 95, 0.2, 1, 0.7)],
-    hat: [0.1, s => s.metal([205, 304, 370, 523, 540, 800], 1, 0.05, [s.filter('bandpass', 10000), s.filter('highpass', 7000)])],
-    hatOpen: [0.6, s => s.metal([205, 304, 370, 523, 540, 800], 1, 0.45, [s.filter('bandpass', 10000), s.filter('highpass', 7000)])],
-    pedal: [0.06, s => s.noise(0.5, 0.03, [s.filter('highpass', 6000)])],
-    crash: [1.8, s => { s.metal(CRASH, 0.6, 1.4, [s.filter('highpass', 6000)]); s.noise(0.6, 1.4, [s.filter('highpass', 6500)]); }],
-    ride: [0.5, s => { s.tone(562, 560, 0.1, 0.6, 0.3, 'square'); s.tone(845, 842, 0.1, 0.6, 0.3, 'square'); }],
-  },
+// The drum machine is synthesised.
+const MACHINE = {
+  kick: [1.1, s => { s.tone(130, 42, 0.06, 1, 0.95); s.noise(0.2, 0.01, [s.filter('highpass', 1000)]); }],
+  snare: [0.4, s => { s.tone(240, 180, 0.02, 0.6, 0.12); s.noise(0.7, 0.18, [s.filter('highpass', 2500)]); }],
+  tom1: [0.6, s => s.tone(330, 210, 0.15, 1, 0.4)],
+  tom2: [0.7, s => s.tone(250, 150, 0.18, 1, 0.5)],
+  floor: [0.9, s => s.tone(170, 95, 0.2, 1, 0.7)],
+  hat: [0.1, s => s.metal([205, 304, 370, 523, 540, 800], 1, 0.05, [s.filter('bandpass', 10000), s.filter('highpass', 7000)])],
+  hatOpen: [0.6, s => s.metal([205, 304, 370, 523, 540, 800], 1, 0.45, [s.filter('bandpass', 10000), s.filter('highpass', 7000)])],
+  pedal: [0.06, s => s.noise(0.5, 0.03, [s.filter('highpass', 6000)])],
+  crash: [1.8, s => { s.metal(CRASH, 0.6, 1.4, [s.filter('highpass', 6000)]); s.noise(0.6, 1.4, [s.filter('highpass', 6500)]); }],
+  ride: [0.5, s => { s.tone(562, 560, 0.1, 0.6, 0.3, 'square'); s.tone(845, 842, 0.1, 0.6, 0.3, 'square'); }],
 };
+
+// The real drums are recordings: how many loudness levels each piece has. Every
+// level has two takes, so that repeated hits do not sound identical.
+const RECORDED = { kick: 3, snare: 3, tom1: 3, floor: 3, hat: 3, hatOpen: 2, pedal: 1, crash: 3, ride: 3 };
+const TAKES = 2;
+
+// Starts as soon as the page opens, so the drums are ready for the first click.
+const recordings = Object.fromEntries(Object.entries(RECORDED).map(([id, levels]) => [id,
+  Array.from({ length: levels }, (_, l) => Array.from({ length: TAKES }, async (_, t) => {
+    const res = await fetch(new URL(`../sounds/${id}-${l + 1}-${t + 1}.wav`, import.meta.url));
+    if (!res.ok) throw new Error(`Drum sound ${id}: HTTP ${res.status}`);
+    return res.arrayBuffer();
+  }))]));
+for (const file of Object.values(recordings).flat(2)) file.catch(() => {}); // reported when played
 
 const LEVEL = { kick: 1, snare: 0.8, tom1: 0.75, tom2: 0.8, floor: 0.9, hat: 0.35, hatOpen: 0.35, pedal: 0.25, crash: 0.5, ride: 0.35 };
 const PAN = { crash: -0.5, hat: -0.45, hatOpen: -0.45, pedal: -0.45, snare: -0.1, tom1: -0.25, tom2: 0.2, floor: 0.45, ride: 0.5, kick: 0 };
@@ -125,7 +115,7 @@ export class DrumSound {
     this.master = this.ctx.createGain();
     const limiter = new DynamicsCompressorNode(this.ctx, { threshold: -10, ratio: 6, attack: 0.002, release: 0.12 });
     this.master.connect(limiter).connect(this.ctx.destination);
-    // A short synthetic room, so the kit does not sound pasted on.
+    // A short synthetic room, so the drums sound like one kit.
     const len = Math.round(this.ctx.sampleRate * 0.7);
     const room = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
@@ -135,26 +125,35 @@ export class DrumSound {
     const reverb = new ConvolverNode(this.ctx, { buffer: room });
     this.send = new GainNode(this.ctx, { gain: 0.14 });
     this.send.connect(reverb).connect(this.master);
-    this.samples = {};
-    this.ready = Promise.all(Object.entries(RECIPES).flatMap(([kit, r]) => {
-      this.samples[kit] = {};
-      return Object.entries(r).map(async ([id, [sec, build]]) => {
-        this.samples[kit][id] = await render(sec, build);
-      });
-    }));
+    // samples[kit][piece][loudness level][take]
+    this.samples = { studio: {}, machine: {} };
+    const { studio, machine } = this.samples;
+    this.ready = Promise.all([
+      ...Object.entries(recordings).map(async ([id, levels]) => {
+        studio[id] = await Promise.all(levels.map(takes => Promise.all(
+          takes.map(async file => this.ctx.decodeAudioData((await file).slice(0))))));
+      }),
+      ...Object.entries(MACHINE).map(async ([id, [sec, build]]) => { machine[id] = [[await render(sec, build)]]; }),
+    ]);
     this.kit = 'studio';
   }
 
   set volume(v) { this.master.gain.value = v; }
 
   play(id, loudness = 0.8, mirrored = false) {
-    const buffer = this.samples[this.kit]?.[id];
-    if (!buffer) return;
+    const real = this.kit === 'studio';
+    // There is no recorded mid tom: it is the high tom tuned down.
+    const tuneDown = real && id === 'tom2';
+    const levels = this.samples[this.kit][tuneDown ? 'tom1' : id];
+    if (!levels) return;
+    const takes = levels[Math.min(levels.length - 1, Math.floor(loudness * levels.length))];
+    this.take = (this.take ?? 0) + 1;
+    const buffer = takes[this.take % takes.length];
     const { ctx } = this;
-    const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: 0.985 + Math.random() * 0.03 });
+    const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: (tuneDown ? 0.8 : 1) * (0.99 + Math.random() * 0.02) });
     const gain = new GainNode(ctx, { gain: LEVEL[id] * loudness ** 1.4 });
-    // Softer hits are duller, as on a real drum.
-    const tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 2500 + 17000 * loudness });
+    // Softer hits are duller. The recordings have that already.
+    const tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: real ? 20000 : 2500 + 17000 * loudness });
     const pan = new StereoPannerNode(ctx, { pan: PAN[id] * (mirrored ? -1 : 1) });
     src.connect(tone).connect(gain).connect(pan);
     pan.connect(this.master);

@@ -28,7 +28,7 @@ function wakeSound() { // browsers allow audio only after a click or key press
   sound ??= new DrumSound();
   if (sound.ctx.state !== 'running') sound.ctx.resume().catch(() => {});
   applySettings();
-  return sound.ready;
+  return sound.ready.catch(e => { console.error(e); say('Some drum sounds did not load. Check the connection and reload'); });
 }
 function applySettings() {
   if (sound) { sound.volume = +$('volume').value; sound.kit = $('kit').value; }
@@ -282,7 +282,7 @@ async function begin(open) {
     console.error(e);
     end();
     say({
-      NotAllowedError: 'The camera is blocked here. Allow it for this page and press Start again, or use a video file',
+      NotAllowedError: 'The camera is blocked here. Allow it and press Start again, or use a video file',
       NotFoundError: 'No camera found. Connect one, or use a video file',
       NotReadableError: 'Another app is using the camera. Close it and press Start again',
       NotSupportedError: 'This browser cannot play that video file',
