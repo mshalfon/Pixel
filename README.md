@@ -33,9 +33,11 @@ build from another computer over it: uninstall the old one first.
 3. Tap your right foot (or lift and drop the knee) for the kick. The left foot
    works the hi-hat pedal: keep it raised for an open hi-hat.
 
-With **Click** on, **Snap to click** moves your hits onto the beat, down to quarter
-beats. A hit can only be held back, not moved earlier, so strike slightly ahead of
-the click: the sound then lands exactly on it.
+With **Click** on, **Snap to click** puts your hits on the beat, down to quarter beats.
+A camera always sees a hit a moment late, so single hits sound that much late. Once
+you repeat a drum evenly three times, the next hits sound exactly on the click, as
+your hand comes down. Press **Match my timing** once and strike on every click, so
+that the app knows your delay.
 
 If it feels late, look at the number of pictures a second at the top. Brighter
 light helps, because cameras slow down in the dark.

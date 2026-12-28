@@ -1,7 +1,7 @@
 import { PIECES, DrumSound } from './kit.js';
 import { measure, typical, follow, crossing, zoneAt } from './body.js';
 import { handStroke, footStroke } from './strokes.js';
-import { Grid } from './grid.js';
+import { Grid, timing } from './grid.js';
 import { Guitar, forgetTaught } from './guitar.js';
 
 const $ = id => document.getElementById(id);
@@ -46,16 +46,60 @@ function applySettings() {
 let nextClick = 0, beat = 0;
 const grid = new Grid();
 const snapping = () => $('click').checked && grid.beat !== null && +$('snap').value;
+
+// How long ago the player moved, when a hit arrives: in seconds.
+let cameraDelay = 0.06, trackDelay = 0.05;
+const speakerDelay = () => Math.min(0.4, sound?.ctx.outputLatency || sound?.ctx.baseLatency || 0);
+const HEAD_START = 0.03; // strokes are caught before they land
+const seenDelay = () => speakerDelay() + cameraDelay + trackDelay - HEAD_START;
+
+try { grid.habit = +localStorage.getItem('air-drums-habit') || 0; } catch { /* starts from zero */ }
+const keepHabit = () => { try { localStorage.setItem('air-drums-habit', grid.habit.toFixed(3)); } catch { /* until the page closes */ } };
+addEventListener('pagehide', keepHabit);
+
+// Matching the player's timing: they strike on every click, in silence.
+let tuning = null, notice = { text: '', until: 0 };
+$('match').addEventListener('click', () => {
+  if (tuning) { tuning = null; return; }
+  if (!live) return say('Start the camera first, then match your timing');
+  if (!$('click').checked) $('click').click();
+  tuning = [];
+});
+function tune(now) {
+  if (tuning.length && now - tuning.at(-1) < grid.length * 0.5) return;
+  tuning.push(now);
+  if (tuning.length < 10) return;
+  const { delay, spread } = timing(tuning.slice(2), grid.beat, grid.length); // the first two find the beat
+  tuning = null;
+  const good = spread < 0.06;
+  if (good) { grid.parts = {}; grid.habit = Math.min(0.2, Math.max(-0.2, delay - seenDelay())); keepHabit(); }
+  notice = { text: good ? `Timing matched: ${Math.round(delay * 1000)} ms` : 'Those hits were uneven. Press Match my timing to try again', until: performance.now() + 5000 };
+}
+
+// Sounds the next hit of a steady pattern on time, while the hand is still falling.
+function playAhead() {
+  if (!sound || !live || onGuitar() || tuning || !snapping() || performance.now() - lastSeen > 400) return;
+  const lifted = piece => limbs.hands.some(h => h.tip && h.zone !== undefined && pieceIn(h.zone) === piece && h.stroke.lifted
+      && zoneAt(cross, h.tip.x, h.land) === h.zone)
+    || limbs.feet.some(f => pieceIn(4 + f.side) === piece && (f.toeStroke.lifted || f.kneeStroke.lifted));
+  for (const { piece, when } of grid.ahead(sound.ctx.currentTime, snapping(), seenDelay(), lifted)) {
+    const z = zones.find((_, i) => pieceIn(i) === piece);
+    if (!z) continue;
+    sound.play(piece === 'hat' && hatOpen ? 'hatOpen' : piece, z.force || 0.8, $('lefty').checked, when);
+    Object.assign(z, { hitAt: performance.now(), x: null, y: null });
+  }
+}
 $('snap').addEventListener('change', () => { // snapping needs a click to snap to
   if (+$('snap').value && !$('click').checked) $('click').click();
 });
-$('click').addEventListener('change', () => { grid.beat = null; if ($('click').checked) { wakeSound(); nextClick = 0; } });
+$('click').addEventListener('change', () => { grid.stop(); tuning = null; if ($('click').checked) { wakeSound(); nextClick = 0; } });
 setInterval(() => {
   if (!sound || !$('click').checked || sound.ctx.state !== 'running') return;
   const now = sound.ctx.currentTime;
   const bpm = Math.min(240, Math.max(40, +$('bpm').value || 100));
   if (nextClick < now) { nextClick = now + 0.06; beat = 0; }
   while (nextClick < now + 0.15) { sound.click(nextClick, beat++ % 4 === 0); grid.set(nextClick, 60 / bpm); nextClick += 60 / bpm; }
+  playAhead();
 }, 40);
 
 // ---------- instrument ----------
@@ -124,14 +168,17 @@ function resize() {
 }
 
 // ---------- playing ----------
-function strike(zone, force = 0.8, x = null, y = null) {
+// seen: whether the camera saw this hit, and so whether it arrives late.
+function strike(zone, force = 0.8, x = null, y = null, seen = false) {
   const piece = pieceIn(zone), z = zones[zone];
   if (!piece) return;
   if (piece === 'pedal') hatOpen = false;
-  // The zone lights up at once. The sound may wait for the click.
-  const when = sound && snapping() ? grid.snap(sound.ctx.currentTime, snapping(), piece) : 0;
+  const now = sound?.ctx.currentTime;
+  let when = 0;
+  if (tuning && seen) { if (grid.beat !== null) tune(now); when = null; }
+  else if (sound && snapping()) when = grid.hit(now, snapping(), piece, seen ? seenDelay() : speakerDelay(), seen);
   if (when !== null) sound?.play(piece === 'hat' && hatOpen ? 'hatOpen' : piece, force, $('lefty').checked, when);
-  Object.assign(z, { hitAt: performance.now(), force, hits: z.hits + 1, x, y });
+  Object.assign(z, { hitAt: when === null && !tuning ? z.hitAt : performance.now(), force, hits: z.hits + 1, x, y });
 }
 view.addEventListener('pointerdown', async e => {
   const r = view.getBoundingClientRect(), v = transform(), q = view.width / r.width;
@@ -157,7 +204,7 @@ addEventListener('keydown', async e => {
   await wakeSound();
   const zone = [5, 4, 0, 1, 2, 3].find(i => pieceIn(i) === id);
   if (zone === undefined) {
-    const when = snapping() ? grid.snap(sound.ctx.currentTime, snapping(), id) : 0;
+    const when = snapping() ? grid.hit(sound.ctx.currentTime, snapping(), id, speakerDelay(), false) : 0;
     if (when !== null) sound.play(id, 0.8, false, when);
   } else strike(zone);
 });
@@ -236,7 +283,7 @@ function readBody(points, metres, t) {
   locate(measure(p, metres, frame.h), t);
   if (!body) return;
   const { unit } = body, sens = +$('sens').value;
-  const speed = rate.length > 5 ? `, ${Math.round((rate.length - 1) * 1000 / (rate.at(-1) - rate[0]))} pictures a second` : '';
+  const speed = rate.length > 5 ? `, ${Math.round((rate.length - 1) * 1000 / (rate.at(-1) - rate[0]))} pictures a second, ${Math.round(Math.max(0, seenDelay() + grid.habit) * 100) * 10} ms delay` : '';
   if (onGuitar()) {
     const sees = guitar.move(p, body, t, SEEN);
     say(guitar.lesson ? 'Teaching: make each shape as you would play it'
@@ -263,8 +310,10 @@ function readBody(points, metres, t) {
     if (h.trail.length > 6) h.trail.shift();
     const force = h.stroke.update(t, height(h.tip.y), sens);
     if (force) { // it fires in mid-swing, so look ahead to where the stick will land
-      const land = Math.min(frame.h, h.tip.y + Math.max(0, h.stroke.speed) * unit * 0.05);
-      strike(zoneAt(cross, h.tip.x, land), force, h.tip.x, land);
+      const land = Math.min(frame.h, h.tip.y + Math.max(0, h.stroke.speed) * unit * 0.06);
+      h.land = land;
+      h.zone = zoneAt(cross, h.tip.x, land);
+      strike(h.zone, force, h.tip.x, land, true);
     }
   }
 
@@ -282,14 +331,15 @@ function readBody(points, metres, t) {
     }
     if (force && t - f.last > 150) { // toe and knee report the same stomp
       f.last = t;
-      strike(4 + f.side, Math.max(0.6, force));
+      strike(4 + f.side, Math.max(0.6, force), null, null, true);
     }
   }
   if ($('leftfoot').value !== 'hat') hatOpen = false;
 
   const feet = limbs.feet.some(f => f.at), knees = p[25].v > SEEN && p[25].y < frame.h;
   say(!limbs.hands.some(h => h.tip) ? 'Show your hands to the camera'
-    : snapping() && grid.late > 0.045 ? 'You land just after the click: strike a little sooner'
+    : tuning ? `Strike any drum on every click: ${tuning.length} of 10`
+    : performance.now() < notice.until ? notice.text
     : (feet ? 'Hands and feet in view' : knees ? 'Feet out of view, following your knees'
     : 'Step back until your feet show to play the kick') + speed);
 }
@@ -321,7 +371,11 @@ function forgetMotion() {
 let fresh = null, busy = false, faults = 0;
 function watch(mine) {
   if (mine !== session) return;
-  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(() => { fresh = performance.now(); track(mine); watch(mine); });
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback((_, info) => {
+    fresh = performance.now();
+    const age = (fresh - info.captureTime) / 1000; // where the browser tells when the camera took it
+    if (age > 0 && age < 0.5) cameraDelay += 0.05 * (age - cameraDelay);
+    track(mine); watch(mine); });
   else requestAnimationFrame(() => {
     if (video.currentTime !== watch.last) { watch.last = video.currentTime; fresh = performance.now(); track(mine); }
     watch(mine);
@@ -341,6 +395,7 @@ async function track(mine) {
     faults = 0;
     tracker.settled = settled;
     if (mine !== session) return;
+    trackDelay += 0.1 * (Math.min(0.4, (performance.now() - t) / 1000) - trackDelay);
     rate.push(t);
     if (rate.length > 15) rate.shift();
     if (points) readBody(points, metres, t);
@@ -427,6 +482,7 @@ async function begin(open) {
   }
 }
 function end() {
+  tuning = null;
   session++;
   live = false;
   stream?.getTracks().forEach(s => s.stop());
@@ -595,6 +651,7 @@ function draw() {
     light.addColorStop(0, '#8a2f3f'); light.addColorStop(1, '#23081000');
     g.fillStyle = light; g.fillRect(v.l, v.t, v.r - v.l, v.b - v.t);
   }
+  playAhead();
   if (onGuitar()) guitar.draw(g, v, performance.now(), live, frame);
   else {
     drawZones(v, performance.now());

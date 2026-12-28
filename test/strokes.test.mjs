@@ -17,9 +17,9 @@ for (const fps of [24, 30, 60]) {
   test(`steady eighth notes give one hit each at ${fps} fps`, () => {
     const hits = play(handStroke(), swing(250, 0.5), 2490, fps);
     assert.equal(hits.length, 10);
-    for (const [i, h] of hits.entries()) { // past mid-swing at 62 ms, before landing at 125 ms
+    for (const [i, h] of hits.entries()) { // well into the swing, before landing at 125 ms
       const into = h.t - i * 250;
-      assert.ok(into > 62 && into <= 125 + 1, `hit ${i} at ${into}`);
+      assert.ok(into > 31 && into <= 125 + 1, `hit ${i} at ${into}`);
     }
   });
 }

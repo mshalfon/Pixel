@@ -2,7 +2,8 @@
 //
 // A stroke is a fast downward movement. It fires in mid-swing, as soon as the hand
 // stops speeding up, and not when the hand stops: the camera, the tracking and the
-// speaker each add a delay, and this head start makes up for most of it.
+// speaker each add a delay, and this head start makes up for part of it. Once it
+// knows how fast a player usually strikes, it fires sooner still.
 //
 // Units: y grows downward and is measured in shoulder widths; time is in ms.
 
@@ -10,6 +11,7 @@ export class StrokeDetector {
   constructor({ minSpeed, minTravel, fullSpeed, deadTime = 90 }) {
     Object.assign(this, { minSpeed, minTravel, fullSpeed, deadTime });
     this.lastHit = -Infinity;
+    this.usual = Infinity; // the player's usual top speed
     this.reset();
   }
 
@@ -17,7 +19,11 @@ export class StrokeDetector {
     this.t = null;
     this.peak = 0;
     this.fired = false;
+    this.bottom = this.rise = null; // since the last stroke
   }
+
+  // Whether the hand has been lifted since the last stroke.
+  get lifted() { return this.rise > this.minTravel; }
 
   // Returns a loudness from 0.25 to 1 when a stroke is played, otherwise 0.
   // sensitivity above 1 accepts smaller, slower strokes.
@@ -37,19 +43,25 @@ export class StrokeDetector {
     this.speed = v;
 
     if (v > this.peak) this.peak = v;
-    const braking = v < this.peak * 0.93;
+    this.bottom = Math.max(this.bottom ?? y, y);
+    this.rise = Math.max(this.rise ?? 0, this.bottom - y);
+    const sure = v < this.peak * 0.93 || v > this.usual * 0.7;
     let loudness = 0;
     if (
-      !this.fired && braking &&
+      !this.fired && sure &&
       this.peak * sensitivity > this.minSpeed &&
       (lowest - this.top) * sensitivity > this.minTravel &&
       t - this.lastHit > this.deadTime
     ) {
-      loudness = Math.min(1, 0.25 + 0.75 * (this.peak * sensitivity - this.minSpeed) / (this.fullSpeed - this.minSpeed));
+      const top = this.usual < Infinity ? Math.max(this.peak, this.usual * 0.9) : this.peak;
+      loudness = Math.min(1, 0.25 + 0.75 * (top * sensitivity - this.minSpeed) / (this.fullSpeed - this.minSpeed));
       this.fired = true;
       this.lastHit = t;
+      this.bottom = y;
+      this.rise = 0;
     }
     if (v <= 0) { // moving up again: ready for the next stroke
+      if (this.fired) this.usual = this.usual < Infinity ? this.usual + (this.peak - this.usual) * 0.4 : this.peak;
       this.peak = 0;
       this.fired = false;
       this.top = y;
