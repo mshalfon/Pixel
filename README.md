@@ -1,7 +1,7 @@
 # Air drums
 
-A drum kit you play in the air. The page watches you through the webcam, follows
-your hands and feet, and plays a kit drawn over the live picture.
+Drums and guitar that you play in the air. The page watches you through the webcam,
+follows your hands and feet, and plays recorded instruments.
 
 ## Run it
 
@@ -23,7 +23,7 @@ The APK lands in `android/app/build/outputs/apk/debug/`. Debug builds are signed
 with a key made on the computer that built them, so Android will not install a
 build from another computer over it: uninstall the old one first.
 
-## Play it
+## Play the drums
 
 1. Press **Start camera** and stand or sit facing it, in good light, with your
    whole body in the picture.
@@ -41,15 +41,34 @@ Use wired headphones or speakers. Bluetooth adds a delay you will notice.
 Mouse and touch work too, as do keys: Space kick, H pedal, F snare, J hi-hat,
 U / I / K toms, Y crash, L ride.
 
+## Play the guitar
+
+Choose **Guitar** under Play, then a key and scale. Sit close, so that the camera
+sees you from the head to the hips.
+
+- **Chord hand:** hold it up as if on a neck. The app compares your fingers with the
+  seven chords of the scale and picks the closest. The bars show how sure it is.
+- **Strumming hand:** move it down or up in front of your belly. Every strum plays
+  the whole chord; there is no picking of single strings.
+- **Teach my chords** records your own hand shape for each chord, which is more
+  reliable than the book fingerings. Any seven different shapes will do. They are
+  kept in this browser.
+- **Chord from: Place on neck** ignores the fingers: slide the hand toward your body
+  to step from the first chord to the seventh.
+
+Keys 1 to 7 strum a chord; the up and down arrows strum the current one.
+
 ## How it works
 
 | File | Role |
 | --- | --- |
 | `js/app.js` | Camera, zones, drawing |
-| `js/tracker.js` | Finds the body in each picture, in a worker |
+| `js/guitar.js` | Guitar mode: choosing, strumming, teaching, sound, drawing |
+| `js/chords.js` | Scales, fingerings, and guessing a chord from a hand |
+| `js/tracker.js` | Finds the body and fingers in each picture, in workers |
 | `js/strokes.js` | Turns movement into drum strokes; tune thresholds here |
 | `js/body.js` | Measures the player and places the zones around them |
 | `js/kit.js` | The drums, sample playback and the synthesised drum machine |
-| `sounds/` | Recordings of a real drum kit (public domain, see its README) |
+| `sounds/` | Recordings of real instruments (public domain, see its README) |
 | `fonts/` | Outfit and Shrikhand (SIL Open Font License) |
-| `vendor/mediapipe/` | Google MediaPipe tasks-vision 1.4.0 and its pose model (Apache 2.0) |
+| `vendor/mediapipe/` | Google MediaPipe tasks-vision 1.4.0 and its body and hand models (Apache 2.0). Its usage reports to Google are blocked in `js/tracker.js` |

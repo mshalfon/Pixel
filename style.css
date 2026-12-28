@@ -3,7 +3,7 @@
 @font-face{font-family:Shrikhand;font-display:swap;src:url(fonts/shrikhand-latin-400-normal.woff2)}
 :root{color-scheme:dark;--bg:#3a0f1a;--deep:#230810;--ink:#fbeee6;--soft:#e2b9b4;--shell:#19b8ae;--hot:#ff6a4d}
 *{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
+[hidden],[data-instrument=drums] .guitar,[data-instrument=guitar] .drums{display:none!important}
 body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.45 Outfit,system-ui,sans-serif;overflow:hidden}
 header{display:flex;align-items:center;gap:20px;padding:8px 16px}
 h1{margin:0;font:400 32px/1.05 Shrikhand,Georgia,serif;white-space:nowrap}
@@ -32,6 +32,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--shell)}
 /* A phone on its side: give the height to the picture. */
 @media(max-height:500px){
   header{position:absolute;z-index:1;pointer-events:none;padding:4px 16px;text-shadow:0 1px 4px #000}
+  [data-instrument=guitar] header{position:static}[data-instrument=guitar] h1{font-size:20px}
   #controls{padding:0 16px}
   #intro{padding:6px 16px}#intro p{margin-bottom:6px}#intro div{margin-bottom:4px}small{font-size:13px}
 }

@@ -1,15 +1,20 @@
 import { PIECES, DrumSound } from './kit.js';
 import { measure, typical, follow, crossing, zoneAt } from './body.js';
 import { handStroke, footStroke } from './strokes.js';
+import { Guitar, forgetTaught } from './guitar.js';
 
 const $ = id => document.getElementById(id);
 const view = $('view'), video = $('video'), stage = $('stage');
 const g = view.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const WELCOME = 'Click the picture to play, or start the camera';
 const say = text => { if ($('status').textContent !== text) $('status').textContent = text; };
 
+const guitar = new Guitar();
+const onGuitar = () => $('instrument').value === 'guitar';
+
 // ---------- settings ----------
-const SAVED = ['kit', 'zone0', 'zone1', 'zone2', 'zone3', 'leftfoot', 'volume', 'sens', 'lefty', 'bpm'];
+const SAVED = ['instrument', 'key', 'scale', 'tone', 'chordby', 'kit', 'zone0', 'zone1', 'zone2', 'zone3', 'leftfoot', 'volume', 'sens', 'lefty', 'bpm'];
 try {
   const s = JSON.parse(localStorage.getItem('air-drums') || '{}');
   for (const id of SAVED) if (id in s) $(id).type === 'checkbox' ? $(id).checked = s[id] : $(id).value = s[id];
@@ -29,10 +34,12 @@ function wakeSound() { // browsers allow audio only after a click or key press
   sound ??= new DrumSound();
   if (sound.ctx.state !== 'running') sound.ctx.resume().catch(() => {});
   applySettings();
-  return sound.ready.catch(e => { console.error(e); say('Some drum sounds did not load. Check the connection and reload'); });
+  const ready = onGuitar() ? Promise.all([sound.ready, guitar.prepare(sound)]) : sound.ready;
+  return ready.catch(e => { console.error(e); say('Some sounds did not load. Check the connection and reload'); });
 }
 function applySettings() {
   if (sound) { sound.volume = +$('volume').value; sound.kit = $('kit').value; }
+  guitar.setChords();
 }
 
 let nextClick = 0, beat = 0;
@@ -44,6 +51,25 @@ setInterval(() => {
   if (nextClick < now) { nextClick = now + 0.06; beat = 0; }
   while (nextClick < now + 0.15) { sound.click(nextClick, beat++ % 4 === 0); nextClick += 60 / bpm; }
 }, 40);
+
+// ---------- instrument ----------
+function setInstrument() {
+  document.body.dataset.instrument = $('instrument').value;
+  guitar.setChords();
+  if (sound) wakeSound(); // fetches the guitar when it is first wanted
+  if (!onGuitar()) { guitar.lesson = null; guitar.sound?.mute(); }
+  forgetMotion();
+  if (!live) return;
+  stream?.getVideoTracks()[0].applyConstraints(cameraWish()).catch(() => {}); // the old picture will do
+  if (onGuitar()) loadHandTracker();
+}
+$('instrument').addEventListener('change', setInstrument);
+$('teach').addEventListener('click', () => {
+  if (guitar.lesson) guitar.lesson = null;
+  else if (live) guitar.startLesson();
+  else say('Start the camera first, then teach your chords');
+});
+$('forget').addEventListener('click', () => { forgetTaught(); say('Your chord shapes are forgotten. Back to the book fingerings'); });
 
 // ---------- zones ----------
 // Positions are in "frame" pixels: those of the video, or of the stage without one.
@@ -103,11 +129,20 @@ view.addEventListener('pointerdown', async e => {
   const r = view.getBoundingClientRect(), v = transform(), q = view.width / r.width;
   const x = ((e.clientX - r.left) * q - v.x) / v.k, y = ((e.clientY - r.top) * q - v.y) / v.k;
   await wakeSound();
+  if (onGuitar()) return guitar.press(v, x, y);
   const foot = areas(v).findIndex((a, i) => i > 3 && pieceIn(i) && x > a.l && x < a.r && y > a.t);
   strike(foot > 0 ? foot : zoneAt(cross, x, y), 0.8, x, y);
 });
 addEventListener('keydown', async e => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button,input,select')) return;
+  if (onGuitar()) {
+    const n = '1234567'.indexOf(e.key), way = { ArrowDown: true, ArrowUp: false }[e.key];
+    if (n < 0 && way === undefined) return;
+    e.preventDefault();
+    await wakeSound();
+    if (n >= 0) { guitar.current = n; guitar.strum(true); } else guitar.strum(way);
+    return;
+  }
   const id = Object.keys(PIECES).find(p => PIECES[p].key === e.key.toLowerCase());
   if (!id) return;
   e.preventDefault();
@@ -119,43 +154,54 @@ addEventListener('keydown', async e => {
 // ---------- body tracking ----------
 let live = false, stream = null, fileUrl = null, session = 0;
 
-// tracker.detect(t) looks at the current picture and resolves to what it found.
-let tracker = null;
+let tracker = null, handTracker = null;
 
-function workerTracker() {
+// A copy of the current picture, or of a square part of it, small enough to be quick.
+function snapshot(size, part = { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight }) {
+  const k = Math.min(1, size / Math.max(part.w, part.h));
+  return createImageBitmap(video, part.x, part.y, part.w, part.h, {
+    resizeWidth: Math.max(1, Math.round(part.w * k)), resizeHeight: Math.max(1, Math.round(part.h * k)), resizeQuality: 'low',
+  });
+}
+
+// Resolves to { detect(image, t) }. kind is 'body' or 'hand'.
+function workerTracker(kind) {
   return new Promise((ready, fail) => {
     const worker = new Worker(new URL('./tracker-worker.js', import.meta.url), { type: 'module' });
     let answer = null;
     worker.onerror = e => { worker.terminate(); fail(new Error(e.message || 'worker did not start')); };
     worker.onmessage = ({ data }) => {
       if (data.loaded) ready({
-        async detect(t) {
-          const small = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight)); // plenty for tracking
-          const image = await createImageBitmap(video, {
-            resizeWidth: Math.round(video.videoWidth * small), resizeHeight: Math.round(video.videoHeight * small), resizeQuality: 'low',
-          });
-          return new Promise((done, lost) => {
-            answer = { done, lost };
-            worker.onerror = e => lost(new Error(e.message));
-            worker.postMessage({ image, t }, [image]);
-          });
-        },
+        detect: (image, t) => new Promise((done, lost) => {
+          answer = { done, lost };
+          worker.onerror = e => lost(new Error(e.message));
+          worker.postMessage({ image, t }, [image]);
+        }),
       });
       else if (!answer) { worker.terminate(); fail(new Error(data.error)); }
       else if (data.error) answer.lost(new Error(data.error));
       else answer.done(data);
     };
-    worker.postMessage({ load: true });
+    worker.postMessage({ load: kind });
   });
 }
-async function loadTracker() {
-  if (tracker) return;
-  try { tracker = await workerTracker(); } catch (e) {
+async function openTracker(kind) {
+  try { return await workerTracker(kind); } catch (e) {
     console.warn('Tracking on the page itself', e);
-    const direct = await import('./tracker.js');
+    const direct = (await import('./tracker.js')).createTracker(kind);
     await direct.load();
-    tracker = { detect: t => direct.detect(video, t) };
+    return { detect: (image, t) => direct.detect(image, t).finally(() => image.close()) };
   }
+}
+async function loadTracker() { tracker ??= await openTracker('body'); }
+let handLoading = null;
+function loadHandTracker() {
+  handLoading ??= openTracker('hand').then(t => { handTracker = t; }, e => {
+    console.error(e);
+    handLoading = null;
+    say('Finger tracking did not load. Choose "Place on neck", or start again');
+  });
+  return handLoading;
 }
 
 const SEEN = 0.5;
@@ -179,6 +225,16 @@ function readBody(points, metres, t) {
   locate(measure(p, metres, frame.h), t);
   if (!body) return;
   const { unit } = body, sens = +$('sens').value;
+  const speed = rate.length > 5 ? `, ${Math.round((rate.length - 1) * 1000 / (rate.at(-1) - rate[0]))} pictures a second` : '';
+  if (onGuitar()) {
+    const sees = guitar.move(p, body, t, SEEN);
+    say(guitar.lesson ? 'Teaching: make each shape as you would play it'
+      : !sees.hand ? 'Show your chord hand to the camera'
+      : !sees.strum ? 'Bring your strumming hand to your belly'
+      : $('chordby').value === 'shape' && !guitar.hand ? `Fingers not clear: come closer or add light${speed}`
+      : `Strum up or down${speed}`);
+    return;
+  }
   // Strokes are movements relative to the body, so walking about plays nothing.
   const height = y => (y - body.y) / unit;
 
@@ -221,7 +277,6 @@ function readBody(points, metres, t) {
   if ($('leftfoot').value !== 'hat') hatOpen = false;
 
   const feet = limbs.feet.some(f => f.at), knees = p[25].v > SEEN && p[25].y < frame.h;
-  const speed = rate.length > 5 ? `, ${Math.round((rate.length - 1) * 1000 / (rate.at(-1) - rate[0]))} pictures a second` : '';
   say(!limbs.hands.some(h => h.tip) ? 'Show your hands to the camera'
     : (feet ? 'Hands and feet in view' : knees ? 'Feet out of view, following your knees'
     : 'Step back until your feet show to play the kick') + speed);
@@ -244,6 +299,7 @@ function locate(now, t) {
   cross = crossing(body, frame);
 }
 function forgetMotion() {
+  guitar.reset();
   for (const h of limbs.hands) { h.stroke.reset(); h.trail = []; }
   for (const f of limbs.feet) { f.toeStroke.reset(); f.kneeStroke.reset(); f.floor = null; }
   hatOpen = false;
@@ -269,11 +325,12 @@ async function track(mine) {
       frame = { w: video.videoWidth, h: video.videoHeight };
       recentre();
     }
-    const { points, metres } = await tracker.detect(t);
+    const { points, metres, settled } = await tracker.detect(await snapshot(640), t);
     faults = 0;
+    tracker.settled = settled;
     if (mine !== session) return;
     rate.push(t);
-    if (rate.length > 30) rate.shift();
+    if (rate.length > 15) rate.shift();
     if (points) readBody(points, metres, t);
     else if (t - lastSeen > 600) {
       pose = null;
@@ -288,6 +345,26 @@ async function track(mine) {
     busy = false;
   }
   track(mine);
+}
+// Watches the fingers on the neck in close-up, beside the body tracking.
+async function trackHand(mine) {
+  while (mine === session) {
+    const started = performance.now();
+    try {
+      // The body comes first: wait until it has found its fastest way of tracking.
+      const part = live && onGuitar() && handTracker && tracker.settled && pose && body && guitar.crop(pose, body.unit, SEEN);
+      if (part && ($('chordby').value === 'shape' || guitar.lesson)) {
+        const size = Math.min(part.size, video.videoWidth, video.videoHeight);
+        const { metres } = await handTracker.detect(await snapshot(320, {
+          x: Math.round(Math.min(video.videoWidth - size, Math.max(0, frame.w - part.x - size / 2))), // the video is not mirrored
+          y: Math.round(Math.min(video.videoHeight - size, Math.max(0, part.y - size / 2))),
+          w: Math.round(size), h: Math.round(size),
+        }), started);
+        if (mine === session && onGuitar()) guitar.fingers(metres?.map(q => ({ x: -q.x, y: q.y, z: q.z })) ?? null, started);
+      }
+    } catch (e) { console.error(e); }
+    await new Promise(r => setTimeout(r, Math.max(15, 100 - (performance.now() - started))));
+  }
 }
 function recentre() {
   body = null;
@@ -304,8 +381,8 @@ async function begin(open) {
     say('Opening the picture…');
     await open();
     if (mine !== session) return;
-    say('Loading body tracking (about 20 MB the first time)…');
-    await loadTracker();
+    say('Loading body tracking (about 25 MB the first time)…');
+    await Promise.all([loadTracker(), onGuitar() && loadHandTracker()]);
     if (mine !== session) return;
     await video.play();
     await sound.ready;
@@ -323,6 +400,7 @@ async function begin(open) {
     say('Step into the picture');
     resize();
     watch(mine);
+    trackHand(mine);
   } catch (e) {
     console.error(e);
     end();
@@ -352,16 +430,18 @@ function end() {
   forgetMotion();
   $('intro').hidden = false;
   $('stop').hidden = $('refit').hidden = true;
-  say('Click the drums, or start the camera');
+  say(WELCOME);
   resize();
 }
+const cameraWish = () => ({
+  facingMode: 'user',
+  // Fast strokes need many pictures, fingers need sharp ones.
+  ...(onGuitar() ? { width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: 30, min: 15 } }
+    : { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, min: 15 } }),
+});
 $('start').addEventListener('click', () => begin(async () => {
   if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no camera access'), { name: 'NotAllowedError' });
-  stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    // Frame rate matters more than detail: fast strokes last only a few frames.
-    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60, min: 15 } },
-  });
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: cameraWish() });
   stream.getVideoTracks()[0].addEventListener('ended', () => { end(); say('The camera was disconnected'); });
   video.srcObject = stream;
 }));
@@ -503,13 +583,17 @@ function draw() {
     light.addColorStop(0, '#8a2f3f'); light.addColorStop(1, '#23081000');
     g.fillStyle = light; g.fillRect(v.l, v.t, v.r - v.l, v.b - v.t);
   }
-  drawZones(v, performance.now());
-  if (live && pose) drawPlayer();
+  if (onGuitar()) guitar.draw(g, v, performance.now(), live, frame);
+  else {
+    drawZones(v, performance.now());
+    if (live && pose) drawPlayer();
+  }
   requestAnimationFrame(draw);
 }
 
 const watchSize = new ResizeObserver(resize);
 watchSize.observe(stage);
 watchSize.observe($('intro'));
+setInstrument();
 resize();
 draw();

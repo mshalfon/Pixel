@@ -1,13 +1,16 @@
-// Keeps body tracking off the page's own thread, so drawing and sound never wait for it.
-import { load, detect } from './tracker.js';
+// Keeps tracking off the page's own thread, so drawing and sound never wait for it.
+import { createTracker } from './tracker.js';
+
+let tracker;
 
 onmessage = async ({ data }) => {
   try {
     if (data.load) {
-      await load();
+      tracker = createTracker(data.load);
+      await tracker.load();
       postMessage({ loaded: true });
     } else {
-      const found = await detect(data.image, data.t);
+      const found = await tracker.detect(data.image, data.t);
       data.image.close();
       postMessage({ ...found, t: data.t });
     }
