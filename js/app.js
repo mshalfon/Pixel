@@ -1,6 +1,7 @@
 import { PIECES, DrumSound } from './kit.js';
 import { measure, typical, follow, crossing, zoneAt } from './body.js';
 import { handStroke, footStroke } from './strokes.js';
+import { Grid } from './grid.js';
 import { Guitar, forgetTaught } from './guitar.js';
 
 const $ = id => document.getElementById(id);
@@ -14,7 +15,7 @@ const guitar = new Guitar();
 const onGuitar = () => $('instrument').value === 'guitar';
 
 // ---------- settings ----------
-const SAVED = ['instrument', 'key', 'scale', 'tone', 'chordby', 'kit', 'zone0', 'zone1', 'zone2', 'zone3', 'leftfoot', 'volume', 'sens', 'lefty', 'bpm'];
+const SAVED = ['instrument', 'key', 'scale', 'tone', 'chordby', 'kit', 'zone0', 'zone1', 'zone2', 'zone3', 'leftfoot', 'volume', 'sens', 'lefty', 'bpm', 'snap'];
 try {
   const s = JSON.parse(localStorage.getItem('air-drums') || '{}');
   for (const id of SAVED) if (id in s) $(id).type === 'checkbox' ? $(id).checked = s[id] : $(id).value = s[id];
@@ -43,13 +44,18 @@ function applySettings() {
 }
 
 let nextClick = 0, beat = 0;
-$('click').addEventListener('change', () => { if ($('click').checked) { wakeSound(); nextClick = 0; } });
+const grid = new Grid();
+const snapping = () => $('click').checked && grid.beat !== null && +$('snap').value;
+$('snap').addEventListener('change', () => { // snapping needs a click to snap to
+  if (+$('snap').value && !$('click').checked) $('click').click();
+});
+$('click').addEventListener('change', () => { grid.beat = null; if ($('click').checked) { wakeSound(); nextClick = 0; } });
 setInterval(() => {
   if (!sound || !$('click').checked || sound.ctx.state !== 'running') return;
   const now = sound.ctx.currentTime;
   const bpm = Math.min(240, Math.max(40, +$('bpm').value || 100));
   if (nextClick < now) { nextClick = now + 0.06; beat = 0; }
-  while (nextClick < now + 0.15) { sound.click(nextClick, beat++ % 4 === 0); nextClick += 60 / bpm; }
+  while (nextClick < now + 0.15) { sound.click(nextClick, beat++ % 4 === 0); grid.set(nextClick, 60 / bpm); nextClick += 60 / bpm; }
 }, 40);
 
 // ---------- instrument ----------
@@ -122,7 +128,9 @@ function strike(zone, force = 0.8, x = null, y = null) {
   const piece = pieceIn(zone), z = zones[zone];
   if (!piece) return;
   if (piece === 'pedal') hatOpen = false;
-  sound?.play(piece === 'hat' && hatOpen ? 'hatOpen' : piece, force, $('lefty').checked);
+  // The zone lights up at once. The sound may wait for the click.
+  const when = sound && snapping() ? grid.snap(sound.ctx.currentTime, snapping(), piece) : 0;
+  if (when !== null) sound?.play(piece === 'hat' && hatOpen ? 'hatOpen' : piece, force, $('lefty').checked, when);
   Object.assign(z, { hitAt: performance.now(), force, hits: z.hits + 1, x, y });
 }
 view.addEventListener('pointerdown', async e => {
@@ -148,7 +156,10 @@ addEventListener('keydown', async e => {
   e.preventDefault();
   await wakeSound();
   const zone = [5, 4, 0, 1, 2, 3].find(i => pieceIn(i) === id);
-  if (zone === undefined) sound.play(id, 0.8); else strike(zone);
+  if (zone === undefined) {
+    const when = snapping() ? grid.snap(sound.ctx.currentTime, snapping(), id) : 0;
+    if (when !== null) sound.play(id, 0.8, false, when);
+  } else strike(zone);
 });
 
 // ---------- body tracking ----------
@@ -278,6 +289,7 @@ function readBody(points, metres, t) {
 
   const feet = limbs.feet.some(f => f.at), knees = p[25].v > SEEN && p[25].y < frame.h;
   say(!limbs.hands.some(h => h.tip) ? 'Show your hands to the camera'
+    : snapping() && grid.late > 0.045 ? 'You land just after the click: strike a little sooner'
     : (feet ? 'Hands and feet in view' : knees ? 'Feet out of view, following your knees'
     : 'Step back until your feet show to play the kick') + speed);
 }

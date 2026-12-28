@@ -33,6 +33,10 @@ build from another computer over it: uninstall the old one first.
 3. Tap your right foot (or lift and drop the knee) for the kick. The left foot
    works the hi-hat pedal: keep it raised for an open hi-hat.
 
+With **Click** on, **Snap to click** moves your hits onto the beat, down to quarter
+beats. A hit can only be held back, not moved earlier, so strike slightly ahead of
+the click: the sound then lands exactly on it.
+
 If it feels late, look at the number of pictures a second at the top. Brighter
 light helps, because cameras slow down in the dark.
 
@@ -67,6 +71,7 @@ Keys 1 to 7 strum a chord; the up and down arrows strum the current one.
 | `js/chords.js` | Scales, fingerings, and guessing a chord from a hand |
 | `js/tracker.js` | Finds the body and fingers in each picture, in workers |
 | `js/strokes.js` | Turns movement into drum strokes; tune thresholds here |
+| `js/grid.js` | Snaps hits to the click |
 | `js/body.js` | Measures the player and places the zones around them |
 | `js/kit.js` | The drums, sample playback and the synthesised drum machine |
 | `sounds/` | Recordings of real instruments (public domain, see its README) |

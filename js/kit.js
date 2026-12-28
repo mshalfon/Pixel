@@ -130,7 +130,8 @@ export class DrumSound {
 
   set volume(v) { this.master.gain.value = v; }
 
-  play(id, loudness = 0.8, mirrored = false) {
+  // when: the moment to sound, in the audio clock; now if left out.
+  play(id, loudness = 0.8, mirrored = false, when = 0) {
     const real = this.kit === 'studio';
     // There is no recorded mid tom: it is the high tom tuned down.
     const tuneDown = real && id === 'tom2';
@@ -149,10 +150,10 @@ export class DrumSound {
     pan.connect(this.master);
     pan.connect(this.send);
     if (id === 'hat' || id === 'hatOpen' || id === 'pedal') {
-      this.openHat?.gain.setTargetAtTime(0, ctx.currentTime, 0.015); // cymbals close
+      this.openHat?.gain.setTargetAtTime(0, Math.max(when, ctx.currentTime), 0.015); // cymbals close
       this.openHat = id === 'hatOpen' ? gain : null;
     }
-    src.start();
+    src.start(when);
   }
 
   click(time, accent) {
